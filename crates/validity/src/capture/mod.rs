@@ -3,4 +3,6 @@
 
 pub mod chunks;
 pub mod factory;
+pub mod program;
 pub mod setup;
+pub mod timeslot;
