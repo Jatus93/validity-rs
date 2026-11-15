@@ -11,6 +11,16 @@ pub trait Transport {
     /// # Errors
     /// [`TransportError`] when USB I/O fails or times out.
     fn cmd(&mut self, command: &[u8]) -> Result<Vec<u8>, TransportError>;
+
+    /// Reads one image (calibration or capture data) from the data endpoint `0x82`
+    /// (python-validity's `Usb.read_82`). Transports without one return
+    /// [`TransportError::Unsupported`].
+    ///
+    /// # Errors
+    /// [`TransportError`] when USB I/O fails or times out.
+    fn read_image(&mut self) -> Result<Vec<u8>, TransportError> {
+        Err(TransportError::Unsupported)
+    }
 }
 
 /// Why a USB exchange failed.
@@ -22,6 +32,8 @@ pub enum TransportError {
     Open(std::io::Error),
     /// A bulk transfer failed or timed out.
     Transfer(nusb::transfer::TransferError),
+    /// This transport has no image endpoint.
+    Unsupported,
 }
 
 impl std::fmt::Display for TransportError {
@@ -30,6 +42,7 @@ impl std::fmt::Display for TransportError {
             Self::NotFound => write!(f, "sensor 06cb:009a not found"),
             Self::Open(e) => write!(f, "cannot open the sensor: {e}"),
             Self::Transfer(e) => write!(f, "USB transfer failed: {e}"),
+            Self::Unsupported => write!(f, "operation not supported by this transport"),
         }
     }
 }

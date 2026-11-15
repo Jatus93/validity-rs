@@ -13,8 +13,8 @@ to it. Read it as specification; don't run it from inside the repo.
 | `validitysensor/usb.py` | 146 | `transport` | bulk out 0x01, bulk in 0x81, interrupt 0x83; `send_init` |
 | `validitysensor/flash.py`, `init_flash.py` | 353 | `flash`, `probe` | ✅ `write_flash`/`write_fw_signature`/`call_cleanups` commands; ✅ `get_flash_info`/`get_fw_info` (probe), `read_flash`, `parse_tls_flash`/`handle_priv`/`handle_ecdh` (`flash::pairing`); writes pending |
 | `validitysensor/upload_fwext.py`, `bin/validity-sensors-firmware` | 169 | `fwext`, `sensor`, `tools/fetch_firmware.sh` | ✅ upload flow (fake sensor); extraction via `innoextract` in the script |
-| `validitysensor/sensor.py` | 928 | `calibration`, `sensor` | calibration combining, capture modes, `match_finger` (`0x5e`) |
-| `validitysensor/timeslot.py` | 231 | `sensor::timeslot` | "exact logic from the DLL" — port literally, test with recorded inputs |
+| `validitysensor/sensor.py` | 928 | `capture`, `calibration`, `sensor` | ✅ `Sensor.open`, `build_cmd_02`, `calibrate`/`average`/`process_calibration_results`, clean slate; capture/`match_finger` (`0x5e`) pending |
+| `validitysensor/timeslot.py` | 231 | `capture::timeslot` | ✅ ported literally; hand-built instruction tests |
 | `validitysensor/db.py`, `sid.py`, `init_db.py` | 349 | `db` | storage/user/finger records; Windows-style SIDs per Unix user |
-| `validitysensor/blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, `table_types.py`, `firmware_tables.py` | ~1,700 | generated consts | generate, don't hand-copy |
+| `validitysensor/blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, `table_types.py`, `firmware_tables.py` | ~1,700 | `tables`, `blobs` | ✅ generated (`tools/gen_tables.py`, `tools/extract_blobs.py`) |
 | `dbus_service/dbus-service` (+ open-fprintd) | 305 | daemon crate | `net.reactivated.Fprint` Manager + Device |

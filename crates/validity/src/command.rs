@@ -23,6 +23,15 @@ pub trait Channel {
     fn cmd(&mut self, command: &[u8]) -> Result<Vec<u8>, Self::Error>;
 }
 
+/// A [`Channel`] that can also read image data (calibration and capture scans).
+pub trait ImageChannel: Channel {
+    /// Reads one image from the data endpoint.
+    ///
+    /// # Errors
+    /// [`Channel::Error`] when the read fails.
+    fn read_image(&mut self) -> Result<Vec<u8>, Self::Error>;
+}
+
 /// Checks the status word and returns the payload after it.
 ///
 /// # Errors

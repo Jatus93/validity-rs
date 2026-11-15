@@ -1,5 +1,6 @@
-//! The sensor's flash: read commands and the TLS pairing partition.
+//! The sensor's flash: commands, operations over a channel, and the TLS pairing partition.
 
+pub mod ops;
 pub mod pairing;
 
 use crate::command::{self, CommandError, Reader};

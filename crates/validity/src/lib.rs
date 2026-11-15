@@ -4,6 +4,7 @@
 //! See `docs/ARCHITECTURE.md` for the layering and `docs/ROADMAP.md` for what exists.
 
 pub mod blobs;
+pub mod calibration;
 pub mod capture;
 pub mod command;
 pub mod flash;

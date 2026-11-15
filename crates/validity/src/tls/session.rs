@@ -115,6 +115,13 @@ impl<T: Transport, R: CryptoRngCore> crate::command::Channel for Session<T, R> {
     }
 }
 
+impl<T: Transport, R: CryptoRngCore> crate::command::ImageChannel for Session<T, R> {
+    /// Image data comes in clear on its own endpoint, outside the TLS records.
+    fn read_image(&mut self) -> Result<Vec<u8>, SessionError> {
+        self.transport.read_image().map_err(SessionError::Transport)
+    }
+}
+
 /// Sends a handshake flight wrapped in the `44 00 00 00` command.
 fn handshake_cmd(transport: &mut impl Transport, flight: &[u8]) -> Result<Vec<u8>, SessionError> {
     let command = [&TLS_HANDSHAKE_CMD[..], flight].concat();

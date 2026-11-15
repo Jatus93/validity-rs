@@ -6,7 +6,7 @@ A Rust driver for Synaptics/Validity **match-on-chip** fingerprint sensors, star
 python-validity + open-fprintd and work with the stock `pam_fprintd` / GNOME / `fprintd-*`.
 
 **Status: M2** — on the T580 the probe works and the TLS channel opens with the existing
-pairing. Firmware extension uploaded (M3a). Next: calibration (M4).
+pairing. Firmware extension uploaded (M3a). Calibration (M4) is written and awaiting its hardware run.
 
 ```sh
 git submodule update --init      # reference/python-validity, pinned to 0.15
@@ -31,6 +31,15 @@ reboots the sensor:
 tools/fetch_firmware.sh                  # Lenovo nz3gf07w.exe → ~/.local/share/validity-rs (needs innoextract)
 sudo ./target/debug/validity-fwext ~/.local/share/validity-rs/6_07f_lenovo_mis_qm.xpfwext
 sudo ./target/debug/validity-fwext --write ~/.local/share/validity-rs/6_07f_lenovo_mis_qm.xpfwext
+```
+
+Calibration (M4). Both first commands are read-only; `--write` scans (keep fingers off), then
+writes flash partition 6 and `/var/lib/validity-rs/calib-data.bin`:
+
+```sh
+sudo ./target/debug/validity-sensor-info
+sudo ./target/debug/validity-calibrate
+sudo ./target/debug/validity-calibrate --write
 ```
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the sensor works, layers, decisions, known traps

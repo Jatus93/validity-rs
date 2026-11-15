@@ -5,9 +5,9 @@
 //! upload leaves no valid firmware (`43 02` keeps answering `b0 04`), so it is resumed by
 //! running it again from the start.
 
-use crate::blobs::DB_WRITE_ENABLE;
 use crate::command::{self, Channel, CommandError};
-use crate::flash::{self, FWEXT_PARTITION, WRITE_CHUNK};
+use crate::flash::ops::FlashError;
+use crate::flash::{self, FWEXT_PARTITION};
 use crate::probe::{FlashInfo, FwInfo};
 use crate::sensor;
 
@@ -72,6 +72,15 @@ pub enum UploadError<E> {
     NotLoaded,
 }
 
+impl<E> From<FlashError<E>> for UploadError<E> {
+    fn from(e: FlashError<E>) -> Self {
+        match e {
+            FlashError::Channel(e) => Self::Channel(e),
+            FlashError::Command(name, e) => Self::Command(name, e),
+        }
+    }
+}
+
 impl<'a> Image<'a> {
     /// Splits a file into body and signature, dropping the text header up to the first `0x1a`.
     ///
@@ -132,13 +141,7 @@ pub fn upload<C: Channel>(ch: &mut C, image: &Image) -> Result<Plan, UploadError
         return Ok(plan);
     }
     prepare(ch)?;
-    for (chunk, addr) in image
-        .body
-        .chunks(WRITE_CHUNK)
-        .zip((0..).step_by(WRITE_CHUNK))
-    {
-        write_chunk(ch, addr, chunk)?;
-    }
+    flash::ops::write_all(ch, FWEXT_PARTITION, 0, image.body)?;
     let reply = ask(
         ch,
         &flash::signature_command(FWEXT_PARTITION, image.signature),
@@ -165,23 +168,6 @@ fn prepare<C: Channel>(ch: &mut C) -> Result<(), UploadError<C::Error>> {
     let reply = ask(ch, &sensor::IDENTIFY)?;
     sensor::parse_identify(&reply).map_err(|e| UploadError::Command("identify_sensor (75)", e))?;
     Ok(())
-}
-
-/// One `write_flash`: enable, write, then always commit (python-validity's `finally`).
-///
-/// Unlike python-validity, a failed `db_write_enable` stops the upload instead of being ignored.
-fn write_chunk<C: Channel>(
-    ch: &mut C,
-    addr: u32,
-    chunk: &[u8],
-) -> Result<(), UploadError<C::Error>> {
-    status(&ask(ch, DB_WRITE_ENABLE)?, "db_write_enable")?;
-    let written = ask(ch, &flash::write_command(FWEXT_PARTITION, addr, chunk))
-        .and_then(|reply| status(&reply, "write_flash (41)"));
-    let committed = ask(ch, &flash::CLEANUP).and_then(|reply| {
-        flash::check_cleanup(&reply).map_err(|e| UploadError::Command("call_cleanups (1a)", e))
-    });
-    written.and(committed)
 }
 
 fn fw_info<C: Channel>(ch: &mut C) -> Result<Option<FwInfo>, UploadError<C::Error>> {
