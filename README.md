@@ -6,7 +6,7 @@ A Rust driver for Synaptics/Validity **match-on-chip** fingerprint sensors, star
 python-validity + open-fprintd and work with the stock `pam_fprintd` / GNOME / `fprintd-*`.
 
 **Status: M2** — on the T580 the probe works and the TLS channel opens with the existing
-pairing. Next: firmware extension upload (M3a, writes to the sensor).
+pairing. Firmware extension uploaded (M3a). Next: calibration (M4).
 
 ```sh
 git submodule update --init      # reference/python-validity, pinned to 0.15

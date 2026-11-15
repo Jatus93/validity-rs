@@ -35,7 +35,7 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `transport` | `trait Transport { cmd() }` + `nusb` USB impl (`wait_int` when capture needs it) | USB | **done** (T580) |
 | `command`, `probe` | reply status/LE reader, `trait Channel` (what TLS-level code talks to); read-only `01`/`3e`/`43 02` + parsers | via `Transport` | **done** (T580) |
 | `flash` | `read_flash` command; pairing partition parse (PSK-decrypted key, firmware-signed sensor ECDH key, cert) | via `Transport` | pairing parse **done** (T580); `41` write / `42` signature / `1a` commit commands |
-| `fwext` | parse/upload `.xpfwext` (read-only `check`, then `upload`) | via `Channel` | **done** (fake sensor); hardware run pending |
+| `fwext` | parse/upload `.xpfwext` (read-only `check`, then `upload`) | via `Channel` | **done** (T580) |
 | `blobs` | opaque signed blobs copied from `blobs_9a.py` by `tools/extract_blobs.py` | none | `db_write_enable` |
 | `calibration` | calibration capture + combine (see the stale-file bug below) | via TLS | |
 | `sensor` | hw registers, `identify_sensor`, reboot; later capture, enroll, identify, LED | via TLS | registers/identify/reboot commands |
