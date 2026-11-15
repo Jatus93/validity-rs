@@ -11,10 +11,11 @@ plus the Lenovo firmware file, but plan for it).
 | M0.1 | Record layer: HMAC sign/verify, AES-256-CBC encrypt/decrypt | none | ✅ vectors from stdlib `hmac` + `cryptography`; tamper/length tests; constant-time MAC compare |
 | M0.2 | Machine-bound PSK keys from DMI; master secret + key block split | none | ✅ vectors from the RFC PRF + reference constants (`tools/gen_vectors.py`); verified on hardware at M2 when the stored pairing decrypts |
 | M0.3 | Handshake state machine against a fake transport | none | ✅ completes against a fake sensor (own framing, verifies CertificateVerify + Finished); byte-exact replay with a seeded RNG; fault tests |
-| M1 | USB transport + read-only probe CLI: open device, `identify_sensor` (`0x75`), ROM/flash info | **read** | code ✅ (`validity-probe`, unit-tested with scripted replies); ⏳ hardware run on the T580 pending (needs sudo or the udev rule) |
+| M1 | USB transport + read-only probe CLI: open device, `identify_sensor` (`0x75`), ROM/flash info | **read** | ✅ on the T580 (2026-11-15): ROM 6.7 build 164, 5 partitions, firmware extension not loaded |
 | M1.1 | *Optional:* capture a reference session (`usbmon`) from python-validity | read | only if M2 needs real traffic to debug; needs a temporary python-validity install outside the repo |
-| M2 | TLS session with an already-paired sensor | read | code ✅ (`tls::session`, `flash::pairing`, `validity-tls-check`; fake-sensor tests); ⏳ hardware run pending |
-| M3 | Pairing + flash partitioning + firmware upload (resumable) | **write** | fresh sensor → paired → firmware loaded; survives an interrupted upload |
+| M2 | TLS session with an already-paired sensor | read | ✅ on the T580 (2026-11-15): stored pairing decrypts with our PSK, sensor key verifies against fwpub, handshake + `01` over TLS work — no `init_hardcoded` needed |
+| M3a | Firmware extension upload (sensor is paired but has no fwext) | **write** | `validity-fwext` (fake-sensor tested) writes partition 2 + signature; `43 02` then reports a version |
+| M3 | Pairing + flash partitioning (fresh sensor) | **write** | fresh sensor → paired → firmware loaded; survives an interrupted upload |
 | M4 | Calibration (from zero after reset) | write | calibration stored; no stale-host-file combining |
 | M5 | Capture, enroll, identify, on-chip DB | write | enroll 1 finger, 10/10 verifies on the same finger, 0/10 on another |
 | M6 | Daemon: `net.reactivated.Fprint` over D-Bus (`zbus`), systemd unit, udev rule | read | `fprintd-enroll` / `fprintd-verify` / `sudo` via `pam_fprintd` work |

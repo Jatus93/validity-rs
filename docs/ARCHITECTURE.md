@@ -84,12 +84,15 @@ Rules that keep this testable:
   odd `Certificate` length fields. Deliberate fixes: fixed 32-byte coordinates in
   `ClientKeyExchange` (python-validity strips leading zeros), strict framing (no zero-padding
   of truncated headers), constant-time `Finished` compare, RFC 6979 deterministic ECDSA.
-  Strictness is a bet to re-check at M2 against the real sensor.
+  Strict framing held on the real sensor (M2, 2026-11-15).
 
-- **Before-TLS init is not sent yet.** python-validity sends `19` and the `init_hardcoded` blob
-  (and `init_hardcoded_clean_slate` without firmware) before reading the pairing. The checks
-  skip them to stay strictly read-only; if the sensor refuses without them, generate the blobs
-  from `blobs_9a.py` and add them, with the user's OK.
+- **Before-TLS init is not sent.** python-validity sends `19` and the `init_hardcoded` blob
+  before reading the pairing; on the T580 the plain reads, the flash read and the handshake all
+  work without them (M2), so we leave them out until a step proves it needs them.
+- **Sessions are not freed.** python-validity reboots the sensor (`05 02 00` over TLS) on exit
+  because the sensor "keeps creating new TLS sessions and eventually runs out of memory". The
+  read-only checks don't reboot; if repeated runs start failing, a power cycle (or the reboot
+  command, with the user's OK) clears it. The daemon (M6) will keep one session open.
 
 ## Open decisions
 
