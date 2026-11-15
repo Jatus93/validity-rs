@@ -1,0 +1,94 @@
+# Architecture
+
+Goal: a Rust replacement for **python-validity + open-fprintd** for Synaptics/Validity
+match-on-chip sensors, first target **`06cb:009a`** (ThinkPad T480/T580/X1 Carbon 6th gen),
+that plugs into the standard Linux stack (`pam_fprintd`, GNOME, `fprintd-*` CLI) unchanged.
+
+## How the sensor works (what we have to speak)
+
+```
+host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerprints on-chip)
+        │
+        ├─ plain commands      init, ROM/flash info, factory reset, firmware upload
+        └─ TLS-like channel     everything else: calibration, capture, enroll, identify, DB
+             ECDH P-256 key exchange, ECDSA P-256 client cert, TLS 1.2 PRF,
+             AES-256-CBC + HMAC-SHA256 records (MAC-then-encrypt)
+```
+
+- **Pairing** happens once: the host writes a TLS identity into a flash partition, encrypted
+  with keys derived from the machine's DMI `product_name` + `product_serial`. Every session
+  then re-handshakes using that stored identity.
+- **Firmware** (`6_07f_lenovo_mis_qm.xpfwext`) is Lenovo's and is *not* redistributable: it's
+  extracted from Lenovo's Windows installer at install time, as python-validity does.
+- **Templates never leave the sensor.** The host enrolls (N captures → template on flash) and
+  asks "who is this?"; the sensor answers with a record id. The host maps records to users.
+
+## Layers (one module each, bottom to top)
+
+| Module | Responsibility | I/O | Status |
+|---|---|---|---|
+| `tls::prf`, `tls::padding` | key derivation, CBC padding | none | **done** (tested) |
+| `tls::record` | sign/verify (HMAC) + encrypt/decrypt records | none | **done** (tested) |
+| `tls::keys` | machine-bound PSK keys, master secret, key block | none | next |
+| `tls::handshake` | ClientHello … Finished state machine | via `Transport` | |
+| `transport` | `trait Transport { cmd(), wait_int() }` + USB impl | USB | |
+| `flash` | partition table, pairing blob, flash info | via TLS | |
+| `firmware` | parse/upload `.xpfwext` | via TLS | |
+| `calibration` | calibration capture + combine (see the stale-file bug below) | via TLS | |
+| `sensor` | capture, enroll, identify, LED | via TLS | |
+| `db` | on-chip storage, user/finger records, SIDs | via TLS | |
+| daemon (separate crate, later) | `net.reactivated.Fprint` D-Bus API, systemd + udev | D-Bus | |
+
+Rules that keep this testable:
+
+- **Everything above `transport` is pure or talks only to the `Transport` trait.** Unit tests use
+  a fake transport that replays recorded exchanges; only `transport`'s USB impl touches hardware.
+- **Randomness is injected** (`RngCore` parameter), so a handshake can be replayed
+  byte-for-byte in tests from a recorded session with known keys.
+- **Crypto comes from RustCrypto** (`hmac`, `sha2`, `aes`, `cbc`, `p256`): no hand-rolled
+  primitives. MAC checks are constant-time, padding is fully verified (python-validity does
+  neither).
+- **New crates only when a milestone needs them** (the daemon is the first expected split).
+
+## Decisions taken
+
+- **License: MIT**, same as python-validity, with its copyright kept in `LICENSE`.
+- **Reference implementation pinned** as a git submodule (`reference/python-validity`, 0.15 /
+  `a6bbc21`). Port behaviour from there; when they differ on purpose, say so in a comment.
+- **USB: prefer `nusb`** (pure Rust) over `rusb`/libusb. Upstream issue #272 ties this sensor's
+  init failures on Python 3.14 to libusb 1.0.30 timing; a libusb-free transport is a cheap way
+  to find out whether that's the cause. Decide at M1 with the hardware in hand.
+
+- **Record layer (`tls::record`).** MAC-then-encrypt as the sensor requires, with **no
+  sequence number in the MAC** (the sensor's protocol, unlike RFC 5246; replay protection must
+  come from the strict command/response pattern above). Padding and MAC failures return one
+  indistinguishable `BadRecord` error, so no layer can turn them into a padding oracle; impossible
+  lengths are `Malformed`. The IV is a parameter, so callers inject randomness. Not fully
+  Lucky13-constant-time: the peer is a USB device, and the error is uniform anyway.
+- **Crypto crate generation:** `aes 0.8` / `cbc 0.1` / `hmac 0.12` / `sha2 0.10` (the
+  `cipher 0.4`/`digest 0.10` generation). Newer majors exist; move them together, not one by one.
+
+## Open decisions
+
+- **Talking to PAM/GNOME.** Option A: our daemon owns `net.reactivated.Fprint` and the stock
+  `pam_fprintd.so` + `fprintd-*` clients talk to it (needs `fprintd-clients`, not the full
+  `fprintd`, whose daemon claims the same bus name). Option B: a libfprint driver upstream
+  instead — the "right" long-term home, but C, and libfprint has avoided this sensor family
+  because of the TLS/pairing layer. Recommendation: A first, keep the protocol crate reusable.
+- **Zeroizing key material.** Keys are plain arrays today. Add `zeroize` when `tls::keys` lands,
+  since that is where long-lived secrets (PSK, master secret) appear.
+- **Tables and blobs** (`blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, ~2,300 lines of
+  data): generate Rust constants with a script from the pinned reference rather than hand-copying.
+
+## Known traps (from debugging python-validity on a T580, 2026-11)
+
+- **Calibration is additive.** python-validity adds a new calibration onto
+  `/var/run/python-validity/calib-data.bin` if the file exists; after a factory reset that
+  produced a skewed calibration and verify never matched. Ours must start from zero after a
+  reset, and nobody may touch the sensor while it calibrates.
+- **Windows Hello / BIOS fingerprint data share the chip.** A finger also enrolled there breaks
+  matching from Linux (upstream #224). Document it; consider detecting foreign records.
+- **udev restarts the service** whenever the sensor re-enumerates (which its own shutdown
+  causes), so tools that need exclusive access must stop and mask it first.
+- **Init after a failed firmware upload** left the sensor answering `get_flash_info` with
+  `0401` / short replies / timeouts (upstream #272, PR #290). Our init must be resumable.

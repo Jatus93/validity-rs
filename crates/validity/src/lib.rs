@@ -1,0 +1,6 @@
+//! Driver for Synaptics/Validity match-on-chip fingerprint sensors (`06cb:009a` and
+//! relatives), ported from [python-validity](https://github.com/uunicorn/python-validity).
+//!
+//! See `docs/ARCHITECTURE.md` for the layering and `docs/ROADMAP.md` for what exists.
+
+pub mod tls;

@@ -1,0 +1,3 @@
+[submodule "reference/python-validity"]
+	path = reference/python-validity
+	url = https://github.com/uunicorn/python-validity.git

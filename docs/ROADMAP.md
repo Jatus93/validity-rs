@@ -1,0 +1,34 @@
+# Roadmap
+
+Each milestone has acceptance criteria that are checked by tests (or, for hardware steps, by
+a documented manual check). Hardware risk: **none** = never touches the sensor, **read** =
+talks to it but changes nothing, **write** = changes flash (recoverable with a factory reset
+plus the Lenovo firmware file, but plan for it).
+
+| # | Milestone | Hardware | Done when |
+|---|---|---|---|
+| M0 | Scaffold, PRF, CBC padding | none | ✅ vectors from RFC/stdlib pass; strict padding errors |
+| M0.1 | Record layer: HMAC sign/verify, AES-256-CBC encrypt/decrypt | none | ✅ vectors from stdlib `hmac` + `cryptography`; tamper/length tests; constant-time MAC compare |
+| M0.2 | Machine-bound PSK keys from DMI; master secret + key block split | none | vectors computed independently from the reference's constants |
+| M0.3 | Handshake state machine against a fake transport | none | completes against a fake sensor built from the same spec; byte-exact replay thanks to injected randomness |
+| M1 | USB transport + read-only probe CLI: open device, `identify_sensor` (`0x75`), ROM/flash info | **read** | prints sensor type `57K0`, firmware version, partitions on the T580 |
+| M1.1 | *Optional:* capture a reference session (`usbmon`) from python-validity | read | only if M2 needs real traffic to debug; needs a temporary python-validity install outside the repo |
+| M2 | TLS session with an already-paired sensor | read | `tls.cmd` roundtrip with the stored pairing |
+| M3 | Pairing + flash partitioning + firmware upload (resumable) | **write** | fresh sensor → paired → firmware loaded; survives an interrupted upload |
+| M4 | Calibration (from zero after reset) | write | calibration stored; no stale-host-file combining |
+| M5 | Capture, enroll, identify, on-chip DB | write | enroll 1 finger, 10/10 verifies on the same finger, 0/10 on another |
+| M6 | Daemon: `net.reactivated.Fprint` over D-Bus (`zbus`), systemd unit, udev rule | read | `fprintd-enroll` / `fprintd-verify` / `sudo` via `pam_fprintd` work |
+| M7 | Suspend/resume, re-enumeration, packaging (PKGBUILD) | read | 20 suspend cycles without a stuck sensor |
+
+**Why M0.3 no longer waits for a capture (2026-11-15):** python-validity is uninstalled and was
+misbehaving on this sensor, so a recorded session is expensive and may not even be a good
+reference. A fake sensor implementing the server side from the same spec tests the state machine
+now; the real sensor is the check at M2. A capture stays available as a debugging tool.
+
+## Effort, honestly
+
+The logic to port is ~2,500 lines of Python (TLS 540, sensor 930, DB 265, flash 350, USB 150)
+plus ~2,300 lines of tables and a ~300-line D-Bus service. M0 is days; M1–M2 are the first real
+risk; full parity (M6) is **weeks of focused work, not days**, most of it on hardware-in-the-loop
+debugging of undocumented behaviour. The cheaper fix for *one* machine is still upstream PR #290;
+this project is worth it if you want a maintained, testable driver.

@@ -1,0 +1,20 @@
+# Porting map: python-validity → validity-rs
+
+Reference: `reference/python-validity` (submodule, 0.15, `a6bbc21`). Paths below are relative
+to it. Read it as specification; don't run it from inside the repo.
+
+| python-validity | Lines | validity-rs | Notes |
+|---|---|---|---|
+| `validitysensor/tls.py` `prf` | 12 | `tls::prf` | ✅ ported; tested against RFC 5246 vectors |
+| `validitysensor/tls.py` `pad`/`unpad` | 10 | `tls::padding` | ✅ ported; `unpad` now verifies every padding byte |
+| `validitysensor/tls.py` `sign`/`validate`/`encrypt`/`decrypt` | ~40 | `tls::record` | ✅ ported; constant-time MAC, full padding check, uniform `BadRecord` error |
+| `validitysensor/tls.py` `set_hwkey`, `hs_key`, `make_keys` | ~40 | `tls::keys` | DMI `product_name` + `product_serial`; hardcoded password/sign constants |
+| `validitysensor/tls.py` `open`, handshake, `save`/`load` | ~350 | `tls::handshake` | `save` uses `pickle` — replace with an explicit format |
+| `validitysensor/usb.py` | 146 | `transport` | bulk out 0x01, bulk in 0x81, interrupt 0x83; `send_init` |
+| `validitysensor/flash.py`, `init_flash.py` | 353 | `flash` | partition table, pairing cert, `get_flash_info` (`0x3e`) |
+| `validitysensor/upload_fwext.py`, `bin/validity-sensors-firmware` | 169 | `firmware` | extraction from Lenovo's `.exe` (Inno Setup) — external tool at first |
+| `validitysensor/sensor.py` | 928 | `calibration`, `sensor` | calibration combining, capture modes, `match_finger` (`0x5e`) |
+| `validitysensor/timeslot.py` | 231 | `sensor::timeslot` | "exact logic from the DLL" — port literally, test with recorded inputs |
+| `validitysensor/db.py`, `sid.py`, `init_db.py` | 349 | `db` | storage/user/finger records; Windows-style SIDs per Unix user |
+| `validitysensor/blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, `table_types.py`, `firmware_tables.py` | ~1,700 | generated consts | generate, don't hand-copy |
+| `dbus_service/dbus-service` (+ open-fprintd) | 305 | daemon crate | `net.reactivated.Fprint` Manager + Device |
