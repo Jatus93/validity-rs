@@ -35,11 +35,20 @@ pub enum Refusal {
     NoActionInProgress,
 }
 
+/// A started action. After the worker finishes it stays until the client's `*Stop`, as in
+/// fprintd, whose clients always stop after a `done` status.
+#[derive(Debug)]
+struct Action {
+    kind: Kind,
+    cancel: Arc<AtomicBool>,
+    done: bool,
+}
+
 /// Device state.
 #[derive(Debug, Default)]
 pub struct State {
     claim: Option<Claim>,
-    action: Option<(Kind, Arc<AtomicBool>)>,
+    action: Option<Action>,
 }
 
 impl State {
@@ -75,22 +84,27 @@ impl State {
         Ok(())
     }
 
-    /// `VerifyStart`/`EnrollStart`: returns the cancel flag for the worker.
+    /// `VerifyStart`/`EnrollStart`: returns the cancel flag for the worker. A finished but
+    /// unstopped action is replaced; a running one refuses.
     pub fn start(&mut self, sender: &str, kind: Kind) -> Result<Arc<AtomicBool>, Refusal> {
         self.holder(sender)?;
-        if self.action.is_some() {
+        if self.busy() {
             return Err(Refusal::AlreadyInUse);
         }
-        let flag = Arc::new(AtomicBool::new(false));
-        self.action = Some((kind, Arc::clone(&flag)));
-        Ok(flag)
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.action = Some(Action {
+            kind,
+            cancel: Arc::clone(&cancel),
+            done: false,
+        });
+        Ok(cancel)
     }
 
     /// `VerifyStop`/`EnrollStop`.
     pub fn stop(&mut self, sender: &str, kind: Kind) -> Result<(), Refusal> {
         self.holder(sender)?;
         match &self.action {
-            Some((k, _)) if *k == kind => {
+            Some(a) if a.kind == kind => {
                 self.cancel();
                 Ok(())
             }
@@ -98,31 +112,51 @@ impl State {
         }
     }
 
-    /// Whether an action is running.
+    /// Whether an action is running on the sensor.
     pub fn busy(&self) -> bool {
-        self.action.is_some()
+        self.action.as_ref().is_some_and(|a| !a.done)
     }
 
     /// The worker finished the action owning `flag` (a stale finish is ignored).
     pub fn finished(&mut self, flag: &Arc<AtomicBool>) {
-        if self
+        if let Some(a) = self
             .action
-            .as_ref()
-            .is_some_and(|(_, f)| Arc::ptr_eq(f, flag))
+            .as_mut()
+            .filter(|a| Arc::ptr_eq(&a.cancel, flag))
         {
-            self.action = None;
+            a.done = true;
         }
     }
 
     fn cancel(&mut self) {
-        if let Some((_, flag)) = self.action.take() {
-            flag.store(true, Ordering::SeqCst);
+        if let Some(a) = self.action.take() {
+            a.cancel.store(true, Ordering::SeqCst);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_finished_action_is_stopped_normally_and_does_not_block_the_next() {
+        let mut s = State::default();
+        s.claim(claim(":1.1"), true).unwrap();
+        let flag = s.start(":1.1", Kind::Verify).unwrap();
+        s.finished(&flag);
+        assert!(!s.busy());
+        // fprintd clients always call VerifyStop after a `done` status.
+        s.stop(":1.1", Kind::Verify).unwrap();
+        assert_eq!(
+            s.stop(":1.1", Kind::Verify),
+            Err(Refusal::NoActionInProgress)
+        );
+        // ...and some start the next scan without stopping first.
+        let next = s.start(":1.1", Kind::Verify).unwrap();
+        s.finished(&next);
+        s.start(":1.1", Kind::Enroll).unwrap();
+        assert!(s.busy());
+    }
+
     use std::sync::atomic::Ordering;
 
     use super::{Claim, Kind, Refusal, State};
