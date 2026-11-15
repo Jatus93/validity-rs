@@ -32,12 +32,13 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `tls::keys` | machine-bound PSK keys, master secret, key block | none | **done** (tested) |
 | `tls::handshake` | ClientHello … Finished state machine (sans-IO typestate) | none | **done** (fake sensor) |
 | `tls::session` | handshake over `Transport` (`44000000` prefix), then app-data commands | via `Transport` | **done** (fake sensor) |
-| `transport` | `trait Transport { cmd() }` + `nusb` USB impl (`wait_int` when capture needs it) | USB | **done** (needs hardware run) |
-| `command`, `probe` | reply status/LE reader; read-only `01`/`3e`/`43 02` + parsers | via `Transport` | **done** |
-| `flash` | `read_flash` command; pairing partition parse (PSK-decrypted key, firmware-signed sensor ECDH key, cert) | via `Transport` | pairing parse **done** (fixture); writes at M3 |
-| `firmware` | parse/upload `.xpfwext` | via TLS | |
+| `transport` | `trait Transport { cmd() }` + `nusb` USB impl (`wait_int` when capture needs it) | USB | **done** (T580) |
+| `command`, `probe` | reply status/LE reader, `trait Channel` (what TLS-level code talks to); read-only `01`/`3e`/`43 02` + parsers | via `Transport` | **done** (T580) |
+| `flash` | `read_flash` command; pairing partition parse (PSK-decrypted key, firmware-signed sensor ECDH key, cert) | via `Transport` | pairing parse **done** (T580); `41` write / `42` signature / `1a` commit commands |
+| `fwext` | parse/upload `.xpfwext` (read-only `check`, then `upload`) | via `Channel` | **done** (fake sensor); hardware run pending |
+| `blobs` | opaque signed blobs copied from `blobs_9a.py` by `tools/extract_blobs.py` | none | `db_write_enable` |
 | `calibration` | calibration capture + combine (see the stale-file bug below) | via TLS | |
-| `sensor` | capture, enroll, identify, LED | via TLS | |
+| `sensor` | hw registers, `identify_sensor`, reboot; later capture, enroll, identify, LED | via TLS | registers/identify/reboot commands |
 | `db` | on-chip storage, user/finger records, SIDs | via TLS | |
 | daemon (separate crate, later) | `net.reactivated.Fprint` D-Bus API, systemd + udev | D-Bus | |
 
@@ -89,6 +90,10 @@ Rules that keep this testable:
 - **Before-TLS init is not sent.** python-validity sends `19` and the `init_hardcoded` blob
   before reading the pairing; on the T580 the plain reads, the flash read and the handshake all
   work without them (M2), so we leave them out until a step proves it needs them.
+- **Firmware upload is stricter than python-validity.** A failed `db_write_enable` stops the
+  upload (python-validity ignores its status), and the image size is checked against partition
+  2 before anything is written. An interrupted upload is resumed by re-running it from 0: the
+  sensor only reports firmware once the signature (`42`) is accepted.
 - **Sessions are not freed.** python-validity reboots the sensor (`05 02 00` over TLS) on exit
   because the sensor "keeps creating new TLS sessions and eventually runs out of memory". The
   read-only checks don't reboot; if repeated runs start failing, a power cycle (or the reboot

@@ -14,7 +14,7 @@ plus the Lenovo firmware file, but plan for it).
 | M1 | USB transport + read-only probe CLI: open device, `identify_sensor` (`0x75`), ROM/flash info | **read** | ✅ on the T580 (2026-11-15): ROM 6.7 build 164, 5 partitions, firmware extension not loaded |
 | M1.1 | *Optional:* capture a reference session (`usbmon`) from python-validity | read | only if M2 needs real traffic to debug; needs a temporary python-validity install outside the repo |
 | M2 | TLS session with an already-paired sensor | read | ✅ on the T580 (2026-11-15): stored pairing decrypts with our PSK, sensor key verifies against fwpub, handshake + `01` over TLS work — no `init_hardcoded` needed |
-| M3a | Firmware extension upload (sensor is paired but has no fwext) | **write** | `validity-fwext` (fake-sensor tested) writes partition 2 + signature; `43 02` then reports a version |
+| M3a | Firmware extension upload (sensor is paired but has no fwext) | **write** | code ✅ (`fwext`, `validity-fwext`, fake-sensor tests); ⏳ user runs the upload; done when `validity-probe` shows a firmware version |
 | M3 | Pairing + flash partitioning (fresh sensor) | **write** | fresh sensor → paired → firmware loaded; survives an interrupted upload |
 | M4 | Calibration (from zero after reset) | write | calibration stored; no stale-host-file combining |
 | M5 | Capture, enroll, identify, on-chip DB | write | enroll 1 finger, 10/10 verifies on the same finger, 0/10 on another |

@@ -11,8 +11,8 @@ to it. Read it as specification; don't run it from inside the repo.
 | `validitysensor/tls.py` `set_hwkey`, `hs_key`, `make_keys` | ~40 | `tls::keys` | ✅ ported; no DMI fallback, keys zeroized; ECDH itself belongs to `tls::handshake` |
 | `validitysensor/tls.py` `open`, handshake, `save`/`load` | ~350 | `tls::handshake` | ✅ `open` ported (sans-IO); flash blocks / `handle_priv` / `handle_ecdh` go to `flash`; `save` (`pickle`) dropped |
 | `validitysensor/usb.py` | 146 | `transport` | bulk out 0x01, bulk in 0x81, interrupt 0x83; `send_init` |
-| `validitysensor/flash.py`, `init_flash.py` | 353 | `flash`, `probe` | ✅ `get_flash_info`/`get_fw_info` (probe), `read_flash`, `parse_tls_flash`/`handle_priv`/`handle_ecdh` (`flash::pairing`); writes pending |
-| `validitysensor/upload_fwext.py`, `bin/validity-sensors-firmware` | 169 | `firmware` | extraction from Lenovo's `.exe` (Inno Setup) — external tool at first |
+| `validitysensor/flash.py`, `init_flash.py` | 353 | `flash`, `probe` | ✅ `write_flash`/`write_fw_signature`/`call_cleanups` commands; ✅ `get_flash_info`/`get_fw_info` (probe), `read_flash`, `parse_tls_flash`/`handle_priv`/`handle_ecdh` (`flash::pairing`); writes pending |
+| `validitysensor/upload_fwext.py`, `bin/validity-sensors-firmware` | 169 | `fwext`, `sensor`, `tools/fetch_firmware.sh` | ✅ upload flow (fake sensor); extraction via `innoextract` in the script |
 | `validitysensor/sensor.py` | 928 | `calibration`, `sensor` | calibration combining, capture modes, `match_finger` (`0x5e`) |
 | `validitysensor/timeslot.py` | 231 | `sensor::timeslot` | "exact logic from the DLL" — port literally, test with recorded inputs |
 | `validitysensor/db.py`, `sid.py`, `init_db.py` | 349 | `db` | storage/user/finger records; Windows-style SIDs per Unix user |

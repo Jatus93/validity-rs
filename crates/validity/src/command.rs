@@ -7,6 +7,20 @@ pub enum CommandError {
     Status(u16),
     /// The reply is shorter than its fixed layout.
     Short,
+    /// A field holds a value the reference never expects.
+    Unexpected,
+}
+
+/// Something that carries sensor commands and returns their replies: the TLS session once it
+/// is open (python-validity's `tls.cmd`), or a test double.
+pub trait Channel {
+    /// Why a command could not be exchanged.
+    type Error;
+    /// Sends one command and returns its reply.
+    ///
+    /// # Errors
+    /// [`Channel::Error`] when the exchange fails.
+    fn cmd(&mut self, command: &[u8]) -> Result<Vec<u8>, Self::Error>;
 }
 
 /// Checks the status word and returns the payload after it.

@@ -108,6 +108,13 @@ impl<T: Transport, R: CryptoRngCore> Session<T, R> {
     }
 }
 
+impl<T: Transport, R: CryptoRngCore> crate::command::Channel for Session<T, R> {
+    type Error = SessionError;
+    fn cmd(&mut self, command: &[u8]) -> Result<Vec<u8>, SessionError> {
+        Session::cmd(self, command)
+    }
+}
+
 /// Sends a handshake flight wrapped in the `44 00 00 00` command.
 fn handshake_cmd(transport: &mut impl Transport, flight: &[u8]) -> Result<Vec<u8>, SessionError> {
     let command = [&TLS_HANDSHAKE_CMD[..], flight].concat();

@@ -24,6 +24,15 @@ cargo run --bin validity-probe
 sudo ./target/debug/validity-tls-check   # M2: pairing + TLS handshake (root: DMI serial)
 ```
 
+Firmware extension (M3a). The dry run is read-only; `--write` writes flash partition 2 and
+reboots the sensor:
+
+```sh
+tools/fetch_firmware.sh                  # Lenovo nz3gf07w.exe → ~/.local/share/validity-rs (needs innoextract)
+sudo ./target/debug/validity-fwext ~/.local/share/validity-rs/6_07f_lenovo_mis_qm.xpfwext
+sudo ./target/debug/validity-fwext --write ~/.local/share/validity-rs/6_07f_lenovo_mis_qm.xpfwext
+```
+
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the sensor works, layers, decisions, known traps
 - [docs/ROADMAP.md](docs/ROADMAP.md) — milestones M0–M7 with acceptance criteria and hardware risk
 - [docs/PORTING-MAP.md](docs/PORTING-MAP.md) — which python-validity file becomes which module

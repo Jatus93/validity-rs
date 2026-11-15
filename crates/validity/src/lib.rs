@@ -3,8 +3,11 @@
 //!
 //! See `docs/ARCHITECTURE.md` for the layering and `docs/ROADMAP.md` for what exists.
 
+pub mod blobs;
 pub mod command;
 pub mod flash;
+pub mod fwext;
 pub mod probe;
+pub mod sensor;
 pub mod tls;
 pub mod transport;
