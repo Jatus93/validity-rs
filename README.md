@@ -52,6 +52,13 @@ sudo ./target/debug/validity-verify 10
 sudo ./target/debug/validity-db --delete RECORD
 ```
 
+Install (once the AUR packages are published, see `packaging/aur/README.md`):
+
+```sh
+paru -S validity-rs   # pulls in fprintd-clients
+validity-setup        # guided: firmware, calibration, enrollment, sudo and lock screen
+```
+
 Daemon (M6/M7): `validityd` serves fprintd's D-Bus API, so `pam_fprintd`, `fprintd-*` and GNOME
 use the sensor. Install it as two packages: `fprintd-clients` (fprintd's PAM module, clients and
 polkit actions, without its daemon or libfprint) and `validity-rs` (daemon, tools, unit, D-Bus
