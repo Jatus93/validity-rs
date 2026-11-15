@@ -127,6 +127,11 @@ Rules that keep this testable:
   the sensor. TLS is out of reach without root (the PSK needs the root-only DMI serial), but
   plain commands are not, and they include python-validity's factory-reset blob. The daemon
   runs as root, so the rule is only a development convenience.
+- **Every D-Bus call and signal is logged** (`journalctl -u validityd`): method, caller's bus
+  name, `ok` or the fprintd error it was refused with, then each `VerifyStatus`/`EnrollStatus`
+  sent. A few lines per authentication; it is what shows whether the daemon took part when a
+  client misbehaves (2026-11-15: a GNOME 51 lock-screen loop, gnome-shell#9485, with no daemon
+  traffic at all).
 - **Suspend.** logind `PrepareForSleep` with a delay inhibitor: a running scan is interrupted
   (final status `verify-unknown-error`/`enroll-failed`, so clients don't hang), the sensor is
   closed, and the next request reopens it, as python-validity's `Resume` re-inits. List and

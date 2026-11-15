@@ -60,6 +60,7 @@ fn main() -> ExitCode {
         &queue,
         &state,
         &|signal| {
+            eprintln!("validityd: signal {signal:?}");
             if let Err(e) = emit(&inner, &signal) {
                 eprintln!("validityd: emitting {signal:?}: {e}");
             }

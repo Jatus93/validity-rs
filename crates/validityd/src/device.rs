@@ -60,6 +60,34 @@ fn sender(header: &Header<'_>) -> Result<String, FprintError> {
         .ok_or_else(|| FprintError::Internal("no sender".into()))
 }
 
+/// One journal line per D-Bus call: method, caller, outcome (fprintd's error name if refused).
+fn call_line(call: &str, sender: &str, error: Option<&FprintError>) -> String {
+    let Some(e) = error else {
+        return format!("{call} from {sender}: ok");
+    };
+    let (name, detail) = match e {
+        FprintError::ZBus(z) => ("ZBus", z.to_string()),
+        FprintError::PermissionDenied(m) => ("PermissionDenied", m.clone()),
+        FprintError::AlreadyInUse(m) => ("AlreadyInUse", m.clone()),
+        FprintError::Internal(m) => ("Internal", m.clone()),
+        FprintError::NoEnrolledPrints(m) => ("NoEnrolledPrints", m.clone()),
+        FprintError::ClaimDevice(m) => ("ClaimDevice", m.clone()),
+        FprintError::InvalidFingername(m) => ("InvalidFingername", m.clone()),
+        FprintError::NoActionInProgress(m) => ("NoActionInProgress", m.clone()),
+        FprintError::PrintsNotDeleted(m) => ("PrintsNotDeleted", m.clone()),
+    };
+    format!("{call} from {sender}: refused {name} ({detail})")
+}
+
+/// Logs the call's outcome and passes the result through.
+fn logged<T>(call: &str, sender: &str, result: Result<T, FprintError>) -> Result<T, FprintError> {
+    eprintln!(
+        "validityd: {}",
+        call_line(call, sender, result.as_ref().err())
+    );
+    result
+}
+
 fn finger(name: &str) -> Result<u16, FprintError> {
     names::subtype(name).ok_or_else(|| FprintError::InvalidFingername(format!("{name:?}")))
 }
@@ -127,19 +155,28 @@ impl Device {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> Result<Vec<String>, FprintError> {
-        let (_, uid) = auth::authorize(conn, &sender(&header)?, username, Action::Verify).await?;
-        let list: Vec<String> = self
-            .fingers(uid)
-            .await?
-            .into_iter()
-            .filter_map(names::name)
-            .map(String::from)
-            .collect();
-        if list.is_empty() {
-            Err(FprintError::NoEnrolledPrints("no fingers enrolled".into()))
-        } else {
-            Ok(list)
+        let sender = sender(&header)?;
+        let result = async {
+            let (_, uid) = auth::authorize(conn, &sender, username, Action::Verify).await?;
+            let list: Vec<String> = self
+                .fingers(uid)
+                .await?
+                .into_iter()
+                .filter_map(names::name)
+                .map(String::from)
+                .collect();
+            if list.is_empty() {
+                Err(FprintError::NoEnrolledPrints("no fingers enrolled".into()))
+            } else {
+                Ok(list)
+            }
         }
+        .await;
+        logged(
+            &format!("ListEnrolledFingers({username:?})"),
+            &sender,
+            result,
+        )
     }
 
     /// `DeleteEnrolledFingers` (deprecated, no claim needed).
@@ -150,8 +187,17 @@ impl Device {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> Result<(), FprintError> {
-        let (_, uid) = auth::authorize(conn, &sender(&header)?, username, Action::Enroll).await?;
-        self.delete(uid, None).await.map(|_| ())
+        let sender = sender(&header)?;
+        let result = async {
+            let (_, uid) = auth::authorize(conn, &sender, username, Action::Enroll).await?;
+            self.delete(uid, None).await.map(|_| ())
+        }
+        .await;
+        logged(
+            &format!("DeleteEnrolledFingers({username:?})"),
+            &sender,
+            result,
+        )
     }
 
     /// `DeleteEnrolledFingers2`: all fingers of the claimed user.
@@ -162,9 +208,13 @@ impl Device {
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> Result<(), FprintError> {
         let sender = sender(&header)?;
-        let claim = self.holder(&sender)?;
-        auth::check(conn, &sender, Action::Enroll).await?;
-        self.delete(claim.uid, None).await.map(|_| ())
+        let result = async {
+            let claim = self.holder(&sender)?;
+            auth::check(conn, &sender, Action::Enroll).await?;
+            self.delete(claim.uid, None).await.map(|_| ())
+        }
+        .await;
+        logged("DeleteEnrolledFingers2", &sender, result)
     }
 
     /// `DeleteEnrolledFinger`: one finger of the claimed user.
@@ -176,15 +226,23 @@ impl Device {
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> Result<(), FprintError> {
         let sender = sender(&header)?;
-        let claim = self.holder(&sender)?;
-        let subtype = finger(finger_name)?;
-        auth::check(conn, &sender, Action::Enroll).await?;
-        match self.delete(claim.uid, Some(subtype)).await? {
-            0 => Err(FprintError::NoEnrolledPrints(format!(
-                "{finger_name} is not enrolled"
-            ))),
-            _ => Ok(()),
+        let result = async {
+            let claim = self.holder(&sender)?;
+            let subtype = finger(finger_name)?;
+            auth::check(conn, &sender, Action::Enroll).await?;
+            match self.delete(claim.uid, Some(subtype)).await? {
+                0 => Err(FprintError::NoEnrolledPrints(format!(
+                    "{finger_name} is not enrolled"
+                ))),
+                _ => Ok(()),
+            }
         }
+        .await;
+        logged(
+            &format!("DeleteEnrolledFinger({finger_name})"),
+            &sender,
+            result,
+        )
     }
 
     /// `Claim`.
@@ -196,33 +254,38 @@ impl Device {
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> Result<(), FprintError> {
         let sender = sender(&header)?;
-        let (username, uid) = auth::authorize(conn, &sender, username, Action::Verify).await?;
-        let holder = lock(&self.state).claimed().map(|c| c.sender.clone());
-        let alive = match holder {
-            Some(name) => {
-                let dbus = zbus::fdo::DBusProxy::new(conn).await?;
-                let name = zbus::names::BusName::try_from(name)
-                    .map_err(|e| FprintError::Internal(e.to_string()))?;
-                dbus.name_has_owner(name).await.unwrap_or(true)
-            }
-            None => false,
-        };
-        lock(&self.state).claim(
-            Claim {
-                sender,
+        let result = async {
+            let (username, uid) = auth::authorize(conn, &sender, username, Action::Verify).await?;
+            let holder = lock(&self.state).claimed().map(|c| c.sender.clone());
+            let alive = match holder {
+                Some(name) => {
+                    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
+                    let name = zbus::names::BusName::try_from(name)
+                        .map_err(|e| FprintError::Internal(e.to_string()))?;
+                    dbus.name_has_owner(name).await.unwrap_or(true)
+                }
+                None => false,
+            };
+            let claim = Claim {
+                sender: sender.clone(),
                 username,
                 uid,
-            },
-            alive,
-        )?;
-        Ok(())
+            };
+            lock(&self.state).claim(claim, alive)?;
+            Ok(())
+        }
+        .await;
+        logged(&format!("Claim({username:?})"), &sender, result)
     }
 
     /// `Release`.
     #[zbus(name = "Release")]
     fn release(&self, #[zbus(header)] header: Header<'_>) -> Result<(), FprintError> {
-        lock(&self.state).release(&sender(&header)?)?;
-        Ok(())
+        let sender = sender(&header)?;
+        let result = lock(&self.state)
+            .release(&sender)
+            .map_err(FprintError::from);
+        logged("Release", &sender, result)
     }
 
     /// `VerifyStart`: `any` or one enrolled finger.
@@ -234,32 +297,39 @@ impl Device {
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> Result<(), FprintError> {
         let sender = sender(&header)?;
-        let claim = self.holder(&sender)?;
-        auth::check(conn, &sender, Action::Verify).await?;
-        let wanted = if finger_name == names::ANY || finger_name.is_empty() {
-            None
-        } else {
-            Some(finger(finger_name)?)
-        };
-        let enrolled = self.fingers(claim.uid).await?;
-        if enrolled.is_empty() || wanted.is_some_and(|w| !enrolled.contains(&w)) {
-            return Err(FprintError::NoEnrolledPrints(
-                "no matching fingers enrolled".into(),
-            ));
+        let result = async {
+            let claim = self.holder(&sender)?;
+            auth::check(conn, &sender, Action::Verify).await?;
+            let wanted = if finger_name == names::ANY || finger_name.is_empty() {
+                None
+            } else {
+                Some(finger(finger_name)?)
+            };
+            let enrolled = self.fingers(claim.uid).await?;
+            if enrolled.is_empty() || wanted.is_some_and(|w| !enrolled.contains(&w)) {
+                return Err(FprintError::NoEnrolledPrints(
+                    "no matching fingers enrolled".into(),
+                ));
+            }
+            let cancel = lock(&self.state).start(&sender, Kind::Verify)?;
+            self.send(Job::Verify {
+                sid: Sid::for_uid(claim.uid),
+                finger: wanted,
+                cancel,
+            })
         }
-        let cancel = lock(&self.state).start(&sender, Kind::Verify)?;
-        self.send(Job::Verify {
-            sid: Sid::for_uid(claim.uid),
-            finger: wanted,
-            cancel,
-        })
+        .await;
+        logged(&format!("VerifyStart({finger_name})"), &sender, result)
     }
 
     /// `VerifyStop`.
     #[zbus(name = "VerifyStop")]
     fn verify_stop(&self, #[zbus(header)] header: Header<'_>) -> Result<(), FprintError> {
-        lock(&self.state).stop(&sender(&header)?, Kind::Verify)?;
-        Ok(())
+        let sender = sender(&header)?;
+        let result = lock(&self.state)
+            .stop(&sender, Kind::Verify)
+            .map_err(FprintError::from);
+        logged("VerifyStop", &sender, result)
     }
 
     /// `EnrollStart`.
@@ -271,23 +341,30 @@ impl Device {
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> Result<(), FprintError> {
         let sender = sender(&header)?;
-        let claim = self.holder(&sender)?;
-        let subtype = finger(finger_name)?;
-        auth::check(conn, &sender, Action::Enroll).await?;
-        let cancel = lock(&self.state).start(&sender, Kind::Enroll)?;
-        lock(&self.cache).remove(&claim.uid);
-        self.send(Job::Enroll {
-            sid: Sid::for_uid(claim.uid),
-            subtype,
-            cancel,
-        })
+        let result = async {
+            let claim = self.holder(&sender)?;
+            let subtype = finger(finger_name)?;
+            auth::check(conn, &sender, Action::Enroll).await?;
+            let cancel = lock(&self.state).start(&sender, Kind::Enroll)?;
+            lock(&self.cache).remove(&claim.uid);
+            self.send(Job::Enroll {
+                sid: Sid::for_uid(claim.uid),
+                subtype,
+                cancel,
+            })
+        }
+        .await;
+        logged(&format!("EnrollStart({finger_name})"), &sender, result)
     }
 
     /// `EnrollStop`.
     #[zbus(name = "EnrollStop")]
     fn enroll_stop(&self, #[zbus(header)] header: Header<'_>) -> Result<(), FprintError> {
-        lock(&self.state).stop(&sender(&header)?, Kind::Enroll)?;
-        Ok(())
+        let sender = sender(&header)?;
+        let result = lock(&self.state)
+            .stop(&sender, Kind::Enroll)
+            .map_err(FprintError::from);
+        logged("EnrollStop", &sender, result)
     }
 
     /// `VerifyFingerSelected`.
@@ -341,5 +418,24 @@ impl Device {
     #[zbus(property, name = "finger-needed")]
     fn finger_needed(&self) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::call_line;
+    use crate::error::FprintError;
+
+    #[test]
+    fn call_lines_name_the_method_caller_and_outcome() {
+        assert_eq!(
+            call_line("Claim(\"gianm\")", ":1.42", None),
+            "Claim(\"gianm\") from :1.42: ok"
+        );
+        let refused = FprintError::AlreadyInUse("device busy".into());
+        assert_eq!(
+            call_line("VerifyStart(any)", ":1.7", Some(&refused)),
+            "VerifyStart(any) from :1.7: refused AlreadyInUse (device busy)"
+        );
     }
 }

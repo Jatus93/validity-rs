@@ -1,7 +1,7 @@
 # Builds validity-rs from this checkout: makepkg -si (in packaging/arch/validity-rs)
 pkgname=validity-rs
 pkgver=0.0.1
-pkgrel=1
+pkgrel=2
 pkgdesc="Rust driver and fprintd-compatible daemon for Synaptics/Validity 06cb:009a fingerprint sensors"
 arch=(x86_64)
 url="https://github.com/uunicorn/python-validity"
