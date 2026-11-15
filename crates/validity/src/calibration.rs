@@ -47,6 +47,8 @@ pub enum Persisted {
 pub enum CalibrationError<E> {
     /// The channel failed.
     Channel(E),
+    /// Reading the scan from the image endpoint failed (the capture command was accepted).
+    Image(E),
     /// Which command failed, and how.
     Command(&'static str, CommandError),
     /// The capture command could not be built.
@@ -200,7 +202,7 @@ fn scan<C: ImageChannel>(
     let cmd = program::build(setup, Mode::Calibrate, data).map_err(CalibrationError::Program)?;
     let reply = ch.cmd(&cmd).map_err(CalibrationError::Channel)?;
     command::payload(&reply).map_err(|e| CalibrationError::Command("capture (02)", e))?;
-    let raw = ch.read_image().map_err(CalibrationError::Channel)?;
+    let raw = ch.read_image().map_err(CalibrationError::Image)?;
     average(&raw, setup)
 }
 

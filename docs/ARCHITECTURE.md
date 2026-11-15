@@ -89,9 +89,10 @@ Rules that keep this testable:
   of truncated headers), constant-time `Finished` compare, RFC 6979 deterministic ECDSA.
   Strict framing held on the real sensor (M2, 2026-11-15).
 
-- **Before-TLS init is not sent.** python-validity sends `19` and the `init_hardcoded` blob
-  before reading the pairing; on the T580 the plain reads, the flash read and the handshake all
-  work without them (M2), so we leave them out until a step proves it needs them.
+- **Before-TLS init (`init::send_init`) only where needed.** python-validity sends `01`, `19`,
+  `43 02` and `init_hardcoded` on every start. Reads, pairing and the handshake work without it
+  (M2), but the first calibration scan without it dropped the sensor off USB (2026-11-15), so
+  every capturing tool sends it; the read-only checks still don't.
 - **Firmware upload is stricter than python-validity.** A failed `db_write_enable` stops the
   upload (python-validity ignores its status), and the image size is checked against partition
   2 before anything is written. An interrupted upload is resumed by re-running it from 0: the

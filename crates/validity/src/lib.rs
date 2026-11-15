@@ -9,6 +9,7 @@ pub mod capture;
 pub mod command;
 pub mod flash;
 pub mod fwext;
+pub mod init;
 pub mod probe;
 pub mod sensor;
 pub mod tables;

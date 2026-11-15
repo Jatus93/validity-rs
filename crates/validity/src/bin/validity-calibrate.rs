@@ -46,7 +46,7 @@ fn save(path: &PathBuf, cal: &Calibration) -> Result<(), String> {
 
 fn run() -> Result<(), String> {
     let write = args()?;
-    let mut session = common::open_paired()?;
+    let mut session = common::open_paired_with(write.is_some())?;
     let s = setup::read(&mut session).map_err(|e| format!("setup: {e:?}"))?;
     println!(
         "sensor: {} (type {:#06x}), {:?}",

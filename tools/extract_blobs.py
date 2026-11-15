@@ -8,7 +8,7 @@ import re
 
 SRC = pathlib.Path('reference/python-validity/validitysensor/blobs_9a.py')
 OUT = pathlib.Path('crates/validity/blobs/9a')
-NAMES = ['db_write_enable']
+NAMES = ['db_write_enable', 'init_hardcoded', 'init_hardcoded_clean_slate']
 
 text = SRC.read_text()
 OUT.mkdir(parents=True, exist_ok=True)
