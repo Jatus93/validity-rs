@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use nusb::MaybeFuture;
-use nusb::transfer::{Bulk, In, Out};
+use nusb::transfer::{Bulk, In, Interrupt, Out, TransferError};
 
 use super::{Transport, TransportError};
 
@@ -16,6 +16,9 @@ const PRODUCT: u16 = 0x009a;
 const EP_OUT: u8 = 0x01;
 const EP_IN: u8 = 0x81;
 const EP_IMAGE: u8 = 0x82;
+const EP_INTERRUPT: u8 = 0x83;
+/// python-validity reads up to 1 KiB per interrupt.
+const MAX_INTERRUPT: usize = 1024;
 /// python-validity reads up to 1 MiB of image data, with a 10 s timeout.
 const MAX_IMAGE: usize = 1024 * 1024;
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -30,6 +33,7 @@ pub struct UsbTransport {
     out: nusb::Endpoint<Bulk, Out>,
     inp: nusb::Endpoint<Bulk, In>,
     image: Option<nusb::Endpoint<Bulk, In>>,
+    interrupt: Option<nusb::Endpoint<Interrupt, In>>,
 }
 
 impl UsbTransport {
@@ -61,6 +65,7 @@ impl UsbTransport {
                 .map_err(endpoint_err)?,
             interface,
             image: None,
+            interrupt: None,
         })
     }
 }
@@ -90,5 +95,25 @@ impl Transport for UsbTransport {
         let reply = ep.transfer_blocking(buf, IMAGE_TIMEOUT);
         reply.status.map_err(TransportError::Transfer)?;
         Ok(reply.buffer[..reply.actual_len].to_vec())
+    }
+
+    fn wait_interrupt(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, TransportError> {
+        if self.interrupt.is_none() {
+            let ep = self
+                .interface
+                .endpoint::<Interrupt, In>(EP_INTERRUPT)
+                .map_err(|e| TransportError::Open(e.into()))?;
+            self.interrupt = Some(ep);
+        }
+        let Some(ep) = self.interrupt.as_mut() else {
+            return Err(TransportError::Unsupported);
+        };
+        let buf = ep.allocate(MAX_INTERRUPT);
+        let reply = ep.transfer_blocking(buf, timeout);
+        match reply.status {
+            Ok(()) => Ok(Some(reply.buffer[..reply.actual_len].to_vec())),
+            Err(TransferError::Cancelled) => Ok(None), // timed out
+            Err(e) => Err(TransportError::Transfer(e)),
+        }
     }
 }

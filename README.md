@@ -6,7 +6,7 @@ A Rust driver for Synaptics/Validity **match-on-chip** fingerprint sensors, star
 python-validity + open-fprintd and work with the stock `pam_fprintd` / GNOME / `fprintd-*`.
 
 **Status: M2** — on the T580 the probe works and the TLS channel opens with the existing
-pairing. Firmware extension uploaded (M3a). Calibrated from zero (M4). Next: capture, enroll, identify (M5).
+pairing. Firmware extension uploaded (M3a). Calibrated from zero (M4). Enroll/identify (M5) is written and awaiting its hardware run.
 
 ```sh
 git submodule update --init      # reference/python-validity, pinned to 0.15
@@ -40,6 +40,16 @@ writes flash partition 6 and `/var/lib/validity-rs/calib-data.bin`:
 sudo ./target/debug/validity-sensor-info
 sudo ./target/debug/validity-calibrate
 sudo ./target/debug/validity-calibrate --write
+```
+
+Fingerprints (M5). `validity-db` and `validity-verify` don't change the database; enroll and
+`--delete` do:
+
+```sh
+sudo ./target/debug/validity-db                       # list storage, users, fingers
+sudo ./target/debug/validity-enroll right-index-finger
+sudo ./target/debug/validity-verify 10
+sudo ./target/debug/validity-db --delete RECORD
 ```
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the sensor works, layers, decisions, known traps

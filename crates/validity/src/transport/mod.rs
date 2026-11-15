@@ -21,6 +21,20 @@ pub trait Transport {
     fn read_image(&mut self) -> Result<Vec<u8>, TransportError> {
         Err(TransportError::Unsupported)
     }
+
+    /// Waits up to `timeout` for one event on the interrupt endpoint `0x83`
+    /// (python-validity's `Usb.wait_int`); `Ok(None)` on timeout, so callers can poll for
+    /// cancellation between waits.
+    ///
+    /// # Errors
+    /// [`TransportError`] when USB I/O fails.
+    fn wait_interrupt(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Result<Option<Vec<u8>>, TransportError> {
+        let _ = timeout;
+        Err(TransportError::Unsupported)
+    }
 }
 
 /// Why a USB exchange failed.

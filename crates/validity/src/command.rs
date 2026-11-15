@@ -23,13 +23,22 @@ pub trait Channel {
     fn cmd(&mut self, command: &[u8]) -> Result<Vec<u8>, Self::Error>;
 }
 
-/// A [`Channel`] that can also read image data (calibration and capture scans).
+/// A [`Channel`] that also reaches the side endpoints: image data and interrupts.
 pub trait ImageChannel: Channel {
     /// Reads one image from the data endpoint.
     ///
     /// # Errors
     /// [`Channel::Error`] when the read fails.
     fn read_image(&mut self) -> Result<Vec<u8>, Self::Error>;
+
+    /// Waits up to `timeout` for one interrupt event; `Ok(None)` on timeout.
+    ///
+    /// # Errors
+    /// [`Channel::Error`] when the read fails.
+    fn wait_interrupt(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Result<Option<Vec<u8>>, Self::Error>;
 }
 
 /// Checks the status word and returns the payload after it.

@@ -17,7 +17,7 @@ plus the Lenovo firmware file, but plan for it).
 | M3a | Firmware extension upload (sensor is paired but has no fwext) | **write** | ✅ on the T580 (2026-11-15): 198,016-byte image accepted, fwext 1.2 (8 modules) after reboot |
 | M3 | Pairing + flash partitioning (fresh sensor) | **write** | fresh sensor → paired → firmware loaded; survives an interrupted upload |
 | M4 | Calibration (from zero after reset) | write | ✅ on the T580 (2026-11-15): 57K0 FM-3367-001 (type 0x199); 3 scans + clean slate from zero, 13,512-byte clean slate written to partition 6; needs `init_hardcoded` first |
-| M5 | Capture, enroll, identify, on-chip DB | write | enroll 1 finger, 10/10 verifies on the same finger, 0/10 on another |
+| M5 | Capture, enroll, identify, on-chip DB | write | code ✅ (`db`, `scan`, `validity-db`/`-enroll`/`-verify`; fake-sensor tests); ⏳ hardware: enroll 1 finger, 10/10 verifies on the same finger, 0/10 on another |
 | M6 | Daemon: `net.reactivated.Fprint` over D-Bus (`zbus`), systemd unit, udev rule | read | `fprintd-enroll` / `fprintd-verify` / `sudo` via `pam_fprintd` work |
 | M7 | Suspend/resume, re-enumeration, packaging (PKGBUILD) | read | 20 suspend cycles without a stuck sensor |
 

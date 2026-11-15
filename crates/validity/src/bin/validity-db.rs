@@ -1,4 +1,5 @@
-//! M5 read-only check: lists the on-chip database (storage, users, fingers). Never writes.
+//! M5: lists the on-chip database (storage, users, fingers); read-only.
+//! `validity-db --delete RECORD` deletes one finger or user record (**writes**).
 
 mod common;
 
@@ -17,7 +18,19 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let delete = match args.as_slice() {
+        [] => None,
+        [d, id] if d == "--delete" => {
+            Some(id.parse::<u16>().map_err(|_| "RECORD must be a number")?)
+        }
+        _ => return Err("usage: validity-db [--delete RECORD]".into()),
+    };
     let mut session = common::open_paired_with(true)?;
+    if let Some(id) = delete {
+        db::delete(&mut session, id).map_err(|e| format!("delete {id}: {e:?}"))?;
+        println!("deleted record {id}");
+    }
     let info = db::info(&mut session).map_err(|e| format!("{e:?}"))?;
     println!(
         "db: {} bytes total, {} used, {} free, {} records, roots {:?}",

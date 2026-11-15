@@ -120,6 +120,15 @@ impl<T: Transport, R: CryptoRngCore> crate::command::ImageChannel for Session<T,
     fn read_image(&mut self) -> Result<Vec<u8>, SessionError> {
         self.transport.read_image().map_err(SessionError::Transport)
     }
+
+    fn wait_interrupt(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Result<Option<Vec<u8>>, SessionError> {
+        self.transport
+            .wait_interrupt(timeout)
+            .map_err(SessionError::Transport)
+    }
 }
 
 /// Sends a handshake flight wrapped in the `44 00 00 00` command.

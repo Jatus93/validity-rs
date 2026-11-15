@@ -275,5 +275,24 @@ pub fn stored_clean_slate<C: ImageChannel>(
     Ok((hash[..] == header[4..0x24]).then_some(hash))
 }
 
+/// The host calibration file: the clean slate's SHA-256 (the 32 bytes after its 4-byte
+/// header), then the calibration data.
+#[must_use]
+pub fn host_file(cal: &Calibration) -> Vec<u8> {
+    [
+        cal.clean_slate.get(4..0x24).unwrap_or_default(),
+        cal.data.as_slice(),
+    ]
+    .concat()
+}
+
+/// The calibration data in a host file, if it belongs to the clean slate now in flash
+/// (`stored`, from [`stored_clean_slate`]); `None` means the file is stale: recalibrate.
+#[must_use]
+pub fn host_data<'a>(file: &'a [u8], stored: &[u8; 32]) -> Option<&'a [u8]> {
+    let (hash, data) = file.split_first_chunk::<32>()?;
+    (hash == stored && !data.is_empty()).then_some(data)
+}
+
 #[cfg(test)]
 mod tests;

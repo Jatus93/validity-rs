@@ -2,7 +2,8 @@
 use sha2::{Digest, Sha256};
 
 use super::{
-    CalibrationError, Persisted, average, clean_slate, persist, process, run, stored_clean_slate,
+    Calibration, CalibrationError, Persisted, average, clean_slate, host_data, host_file, persist,
+    process, run, stored_clean_slate,
 };
 use crate::blobs::DB_WRITE_ENABLE;
 use crate::capture::setup::{self, Setup};
@@ -156,6 +157,10 @@ impl ImageChannel for FakeSensor {
     fn read_image(&mut self) -> Result<Vec<u8>, ()> {
         Ok(self.image.clone())
     }
+
+    fn wait_interrupt(&mut self, _: std::time::Duration) -> Result<Option<Vec<u8>>, ()> {
+        Ok(None)
+    }
 }
 
 #[test]
@@ -215,4 +220,18 @@ fn stored_clean_slate_rejects_corruption() {
     sensor.flash[..record.len()].copy_from_slice(&record);
     sensor.flash[0x50] ^= 1;
     assert_eq!(stored_clean_slate(&mut sensor).unwrap(), None);
+}
+
+#[test]
+fn host_file_is_tied_to_the_clean_slate() {
+    let cs = clean_slate(&[1, 2, 3]);
+    let cal = Calibration {
+        data: vec![9; 4],
+        clean_slate: cs.clone(),
+    };
+    let file = host_file(&cal);
+    let stored: [u8; 32] = cs[4..0x24].try_into().unwrap();
+    assert_eq!(host_data(&file, &stored), Some(&[9; 4][..]));
+    assert_eq!(host_data(&file, &[0; 32]), None);
+    assert_eq!(host_data(&file[..32], &stored), None);
 }

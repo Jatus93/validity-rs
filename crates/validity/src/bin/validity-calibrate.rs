@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use validity::calibration::{self, Calibration};
 use validity::capture::setup;
 
-const DEFAULT_FILE: &str = "/var/lib/validity-rs/calib-data.bin";
+const DEFAULT_FILE: &str = common::CALIB_FILE;
 
 fn main() -> ExitCode {
     match run() {
@@ -40,8 +40,8 @@ fn save(path: &PathBuf, cal: &Calibration) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let contents = [&cal.clean_slate[4..0x24], cal.data.as_slice()].concat();
-    std::fs::write(path, contents).map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(path, calibration::host_file(cal))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn run() -> Result<(), String> {

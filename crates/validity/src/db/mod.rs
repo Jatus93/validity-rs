@@ -159,6 +159,14 @@ pub fn new_record<C: Channel>(
     committed.map(|()| id)
 }
 
+/// `init_db`: creates the `StgWindsor` storage (`new_record(1, 4, 3, name)`). **Writes.**
+///
+/// # Errors
+/// [`DbError`].
+pub fn create_storage<C: Channel>(ch: &mut C) -> Result<u16, C::Error> {
+    new_record(ch, 1, 4, 3, &[STORAGE_NAME.as_bytes(), &[0]].concat())
+}
+
 /// `del_record` (`48`). **Writes.**
 ///
 /// # Errors
