@@ -128,7 +128,7 @@ fn record_mac(key: &[u8; KEY_LEN], content_type: ContentType, plaintext: &[u8]) 
 }
 
 /// Encrypts block-aligned `buf` in place with AES-256-CBC.
-fn cbc_encrypt(key: &[u8; KEY_LEN], iv: &[u8; IV_LEN], buf: &mut [u8]) {
+pub(crate) fn cbc_encrypt(key: &[u8; KEY_LEN], iv: &[u8; IV_LEN], buf: &mut [u8]) {
     let len = buf.len();
     cbc::Encryptor::<Aes256>::new(key.into(), iv.into())
         .encrypt_padded_mut::<NoPadding>(buf, len)
@@ -136,7 +136,7 @@ fn cbc_encrypt(key: &[u8; KEY_LEN], iv: &[u8; IV_LEN], buf: &mut [u8]) {
 }
 
 /// Decrypts block-aligned `buf` in place with AES-256-CBC.
-fn cbc_decrypt(key: &[u8; KEY_LEN], iv: &[u8], buf: &mut [u8]) {
+pub(crate) fn cbc_decrypt(key: &[u8; KEY_LEN], iv: &[u8], buf: &mut [u8]) {
     cbc::Decryptor::<Aes256>::new(key.into(), iv.into())
         .decrypt_padded_mut::<NoPadding>(buf)
         .expect("buffer is block aligned");

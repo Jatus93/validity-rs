@@ -33,7 +33,7 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `tls::handshake` | ClientHello … Finished state machine (sans-IO typestate) | none | **done** (fake sensor) |
 | `transport` | `trait Transport { cmd() }` + `nusb` USB impl (`wait_int` when capture needs it) | USB | **done** (needs hardware run) |
 | `command`, `probe` | reply status/LE reader; read-only `01`/`3e`/`43 02` + parsers | via `Transport` | **done** |
-| `flash` | partition table, pairing blob, flash info | via TLS | |
+| `flash` | `read_flash` command; pairing partition parse (PSK-decrypted key, firmware-signed sensor ECDH key, cert) | via `Transport` | pairing parse **done** (fixture); writes at M3 |
 | `firmware` | parse/upload `.xpfwext` | via TLS | |
 | `calibration` | calibration capture + combine (see the stale-file bug below) | via TLS | |
 | `sensor` | capture, enroll, identify, LED | via TLS | |

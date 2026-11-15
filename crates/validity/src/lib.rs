@@ -4,6 +4,7 @@
 //! See `docs/ARCHITECTURE.md` for the layering and `docs/ROADMAP.md` for what exists.
 
 pub mod command;
+pub mod flash;
 pub mod probe;
 pub mod tls;
 pub mod transport;
