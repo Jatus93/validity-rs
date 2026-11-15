@@ -16,7 +16,7 @@ plus the Lenovo firmware file, but plan for it).
 | M2 | TLS session with an already-paired sensor | read | ✅ on the T580 (2026-11-15): stored pairing decrypts with our PSK, sensor key verifies against fwpub, handshake + `01` over TLS work — no `init_hardcoded` needed |
 | M3a | Firmware extension upload (sensor is paired but has no fwext) | **write** | ✅ on the T580 (2026-11-15): 198,016-byte image accepted, fwext 1.2 (8 modules) after reboot |
 | M3 | Pairing + flash partitioning (fresh sensor) | **write** | fresh sensor → paired → firmware loaded; survives an interrupted upload |
-| M4 | Calibration (from zero after reset) | write | code ✅ (`capture`, `calibration`, `validity-sensor-info`, `validity-calibrate`; unit/fake-sensor tests); ⏳ hardware: sensor-info, then `--write` |
+| M4 | Calibration (from zero after reset) | write | ✅ on the T580 (2026-11-15): 57K0 FM-3367-001 (type 0x199); 3 scans + clean slate from zero, 13,512-byte clean slate written to partition 6; needs `init_hardcoded` first |
 | M5 | Capture, enroll, identify, on-chip DB | write | enroll 1 finger, 10/10 verifies on the same finger, 0/10 on another |
 | M6 | Daemon: `net.reactivated.Fprint` over D-Bus (`zbus`), systemd unit, udev rule | read | `fprintd-enroll` / `fprintd-verify` / `sudo` via `pam_fprintd` work |
 | M7 | Suspend/resume, re-enumeration, packaging (PKGBUILD) | read | 20 suspend cycles without a stuck sensor |
