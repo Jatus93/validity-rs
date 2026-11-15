@@ -41,8 +41,8 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `capture::{setup,timeslot,program,chunks,factory}` | `Sensor.open` (identify, ROM, factory bits `6f`), timeslot decode/patches, `build_cmd_02` | via `Channel` | **done** (T580) |
 | `calibration` | scans averaged + combined from zero, clean slate in partition 6 (`flash::ops` read/write/erase) | via `ImageChannel` (`02` + endpoint `0x82`) | **done** (T580) |
 | `sensor` | hw registers, `identify_sensor`, reboot | via TLS | **done** |
-| `db`, `sid` | on-chip storage, user/finger records (`4b 4a 49 46 45 47 48`), SIDs (`S-1-5-21-111111111-1111111111-1111111111-<uid>`, as python-validity) | via `Channel` | **done** (unit tests); ⏳ hardware |
-| `scan` | capture (interrupts on `0x83`), enroll, identify/`match_finger`, LED | via `ImageChannel` | **done** (fake sensor); ⏳ hardware |
+| `db`, `sid` | on-chip storage, user/finger records (`4b 4a 49 46 45 47 48`), SIDs (`S-1-5-21-111111111-1111111111-1111111111-<uid>`, as python-validity) | via `Channel` | **done** (T580) |
+| `scan` | capture (interrupts on `0x83`), enroll, identify/`match_finger`, LED | via `ImageChannel` | **done** (T580) |
 | daemon (separate crate, later) | `net.reactivated.Fprint` D-Bus API, systemd + udev | D-Bus | |
 
 Rules that keep this testable:
