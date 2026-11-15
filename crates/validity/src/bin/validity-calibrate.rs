@@ -62,6 +62,12 @@ fn run() -> Result<(), String> {
             "no valid clean slate"
         }
     );
+    let host = match (&stored, std::fs::read(validity::host::CALIB_FILE)) {
+        (_, Err(_)) => "missing",
+        (Some(hash), Ok(file)) if calibration::host_data(&file, hash).is_some() => "matches flash",
+        _ => "stale",
+    };
+    println!("host calibration file: {host}");
     let Some(path) = write else {
         println!("read-only; re-run with --write to calibrate (keep fingers off the sensor)");
         return Ok(());
