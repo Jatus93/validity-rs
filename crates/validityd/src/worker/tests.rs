@@ -11,6 +11,18 @@ use crate::state::{Claim, Kind, State};
 struct Fake {
     verdict: Verdict,
     retries: usize,
+    closed: usize,
+    /// State to interrupt mid-verify, as a suspend would.
+    suspend: Option<Arc<Mutex<State>>>,
+}
+
+fn fake(verdict: Verdict) -> Fake {
+    Fake {
+        verdict,
+        retries: 0,
+        closed: 0,
+        suspend: None,
+    }
 }
 
 impl Sensor for Fake {
@@ -20,7 +32,18 @@ impl Sensor for Fake {
     fn delete(&mut self, _: &Sid, f: Option<u16>) -> Result<usize, String> {
         Ok(if f.is_some() { 1 } else { 3 })
     }
+    fn close(&mut self) {
+        self.closed += 1;
+    }
     fn verify(&mut self, _: &Sid, hooks: &mut dyn Hooks) -> Result<Verdict, String> {
+        if let Some(state) = &self.suspend {
+            state.lock().unwrap().interrupt();
+            return Ok(if hooks.cancelled() {
+                Verdict::Cancelled
+            } else {
+                Verdict::NoMatch
+            });
+        }
         for _ in 0..self.retries {
             hooks.event(Event::Retry("scan problem".into()));
         }
@@ -94,8 +117,8 @@ fn statuses_follow_fprintd_semantics() {
 fn verify_selects_the_finger_reports_retries_then_the_verdict_and_frees_the_device() {
     let (state, cancel) = claimed_state();
     let mut sensor = Fake {
-        verdict: Verdict::Match(2),
         retries: 1,
+        ..fake(Verdict::Match(2))
     };
     let sid = Sid::for_uid(1000);
     let signals = run_jobs(
@@ -122,10 +145,7 @@ fn verify_selects_the_finger_reports_retries_then_the_verdict_and_frees_the_devi
 fn cancelled_actions_send_no_final_status() {
     let (state, cancel) = claimed_state();
     cancel.store(true, Ordering::SeqCst);
-    let mut sensor = Fake {
-        verdict: Verdict::NoMatch,
-        retries: 0,
-    };
+    let mut sensor = fake(Verdict::NoMatch);
     let job = Job::Enroll {
         sid: Sid::for_uid(1000),
         subtype: 2,
@@ -144,10 +164,7 @@ fn cancelled_actions_send_no_final_status() {
 #[test]
 fn enroll_reports_stages_then_completion() {
     let (state, cancel) = claimed_state();
-    let mut sensor = Fake {
-        verdict: Verdict::NoMatch,
-        retries: 0,
-    };
+    let mut sensor = fake(Verdict::NoMatch);
     let job = Job::Enroll {
         sid: Sid::for_uid(1000),
         subtype: 2,
@@ -170,14 +187,37 @@ fn list_and_delete_reply_on_their_channels() {
         Job::List(Sid::for_uid(1), ltx),
         Job::Delete(Sid::for_uid(1), None, dtx),
     ];
-    run_jobs(
-        &mut Fake {
-            verdict: Verdict::NoMatch,
-            retries: 0,
-        },
-        jobs,
-        &state,
-    );
+    run_jobs(&mut fake(Verdict::NoMatch), jobs, &state);
     assert_eq!(lrx.recv_blocking().unwrap(), Ok(vec![2]));
     assert_eq!(drx.recv_blocking().unwrap(), Ok(3));
+}
+
+#[test]
+fn close_job_closes_the_sensor_and_replies() {
+    let state = Mutex::new(State::default());
+    let (tx, rx) = async_channel::bounded(1);
+    let mut sensor = fake(Verdict::NoMatch);
+    run_jobs(&mut sensor, vec![Job::Close(tx)], &state);
+    assert_eq!(sensor.closed, 1);
+    assert_eq!(rx.recv_blocking().unwrap(), Ok(()));
+}
+
+#[test]
+fn a_verify_interrupted_by_suspend_ends_with_an_error_status() {
+    let (state, cancel) = claimed_state();
+    let state = Arc::new(state);
+    let mut sensor = Fake {
+        suspend: Some(Arc::clone(&state)),
+        ..fake(Verdict::NoMatch)
+    };
+    let job = Job::Verify {
+        sid: Sid::for_uid(1000),
+        finger: None,
+        cancel,
+    };
+    let signals = run_jobs(&mut sensor, vec![job], &state);
+    assert_eq!(
+        signals.last(),
+        Some(&Signal::Verify("verify-unknown-error", true))
+    );
 }

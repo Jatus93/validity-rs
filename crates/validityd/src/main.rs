@@ -7,6 +7,7 @@ mod device;
 mod error;
 mod names;
 mod sensor;
+mod sleep;
 mod state;
 mod worker;
 
@@ -36,7 +37,7 @@ fn main() -> ExitCode {
     let (jobs, queue) = mpsc::channel();
     let conn = zbus::blocking::connection::Builder::system()
         .and_then(|b| b.serve_at(MANAGER_PATH, Manager))
-        .and_then(|b| b.serve_at(DEVICE_PATH, Device::new(Arc::clone(&state), jobs)))
+        .and_then(|b| b.serve_at(DEVICE_PATH, Device::new(Arc::clone(&state), jobs.clone())))
         .and_then(|b| b.name(BUS_NAME))
         .and_then(zbus::blocking::connection::Builder::build);
     let conn = match conn {
@@ -47,6 +48,12 @@ fn main() -> ExitCode {
         }
     };
     eprintln!("validityd: serving {BUS_NAME}");
+    let (watch_conn, watch_state) = (conn.clone(), Arc::clone(&state));
+    std::thread::spawn(move || {
+        if let Err(e) = sleep::watch(&watch_conn, &watch_state, &jobs) {
+            eprintln!("validityd: not watching suspend: {e}");
+        }
+    });
     let inner = conn.inner().clone();
     worker::run(
         &mut sensor::UsbSensor::default(),

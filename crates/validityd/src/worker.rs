@@ -37,6 +37,8 @@ pub trait Sensor {
     fn delete(&mut self, sid: &Sid, subtype: Option<u16>) -> Result<usize, String>;
     /// One identify scan judged for `sid`.
     fn verify(&mut self, sid: &Sid, hooks: &mut dyn Hooks) -> Result<Verdict, String>;
+    /// Drops the connection to the sensor (before sleep); the next job reopens it.
+    fn close(&mut self);
     /// Enrolls `subtype` for `sid`, replacing an older enrollment of that finger.
     fn enroll(
         &mut self,
@@ -72,6 +74,8 @@ pub enum Job {
         finger: Option<u16>,
         cancel: Arc<AtomicBool>,
     },
+    /// Close the sensor (the system is about to sleep).
+    Close(Reply<()>),
     /// `EnrollStart`.
     Enroll {
         sid: Sid,
@@ -150,6 +154,10 @@ pub fn run(
             Job::Delete(sid, finger, reply) => {
                 let _ = reply.send_blocking(sensor.delete(&sid, finger));
             }
+            Job::Close(reply) => {
+                sensor.close();
+                let _ = reply.send_blocking(Ok(()));
+            }
             Job::Verify {
                 sid,
                 finger,
@@ -174,6 +182,7 @@ pub fn run(
                     state,
                     &cancel,
                     verify_status(&verdict, finger).map(|s| Signal::Verify(s, true)),
+                    Signal::Verify("verify-unknown-error", true),
                     emit,
                 );
             }
@@ -195,6 +204,7 @@ pub fn run(
                     state,
                     &cancel,
                     enroll_status(&result).map(|s| Signal::Enroll(s, true)),
+                    Signal::Enroll("enroll-failed", true),
                     emit,
                 );
             }
@@ -202,19 +212,23 @@ pub fn run(
     }
 }
 
-/// Ends an action: clears it from the state *before* the final signal, so a client that
-/// reacts by starting the next action is not refused as busy.
+/// Ends an action: marks it finished *before* the final signal, so a client that reacts by
+/// starting the next action is not refused as busy. A client cancel sends nothing (as
+/// fprintd); a suspend interruption sends `interrupted` so the client isn't left waiting.
 fn finish(
     state: &Mutex<State>,
     cancel: &Arc<AtomicBool>,
     last: Option<Signal>,
+    interrupted: Signal,
     emit: &dyn Fn(Signal),
 ) {
-    state
+    let was_interrupted = state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .finished(cancel);
-    if let (Some(signal), false) = (last, cancel.load(Ordering::SeqCst)) {
+    if was_interrupted {
+        emit(interrupted);
+    } else if let (Some(signal), false) = (last, cancel.load(Ordering::SeqCst)) {
         emit(signal);
     }
 }

@@ -59,16 +59,25 @@ impl UsbSensor {
     }
 
     /// Runs `f` on the open scanner; a fatal error closes it.
+    /// Runs `f` on the open scanner; a fatal error closes it. With `retry`, a fatal error on
+    /// a connection opened earlier (stale after resume or a USB reset) reopens it and runs `f`
+    /// once more; only for operations that change nothing on the sensor.
     fn with<T, E: std::fmt::Debug>(
         &mut self,
-        f: impl FnOnce(&mut Scanner) -> Result<T, E>,
+        retry: bool,
+        mut f: impl FnMut(&mut Scanner) -> Result<T, E>,
         fatal: impl Fn(&E) -> bool,
     ) -> Result<T, String> {
-        let result = f(self.scanner()?);
+        let was_open = self.scanner.is_some();
+        let mut result = f(self.scanner()?);
         if let Err(e) = &result
             && fatal(e)
         {
             self.scanner = None;
+            if retry && was_open {
+                eprintln!("validityd: sensor connection lost ({e:?}); reopening");
+                result = f(self.scanner()?);
+            }
         }
         result.map_err(|e| format!("{e:?}"))
     }
@@ -77,6 +86,7 @@ impl UsbSensor {
 impl Sensor for UsbSensor {
     fn list(&mut self, sid: &Sid) -> Result<Vec<u16>, String> {
         self.with(
+            true,
             |s| {
                 Ok(user(&mut s.session, sid)?
                     .map(|(_, f)| f.into_iter().map(|(_, t)| t).collect())
@@ -88,6 +98,7 @@ impl Sensor for UsbSensor {
 
     fn delete(&mut self, sid: &Sid, subtype: Option<u16>) -> Result<usize, String> {
         self.with(
+            false,
             |s| {
                 let Some((user_id, fingers)) = user(&mut s.session, sid)? else {
                     return Ok(0);
@@ -109,8 +120,13 @@ impl Sensor for UsbSensor {
         )
     }
 
+    fn close(&mut self) {
+        self.scanner = None; // closes the USB handle; python-validity re-inits on resume too
+    }
+
     fn verify(&mut self, sid: &Sid, hooks: &mut dyn Hooks) -> Result<Verdict, String> {
         self.with(
+            true,
             |s| {
                 let found = match scan::identify::identify(
                     &mut s.session,
@@ -143,6 +159,7 @@ impl Sensor for UsbSensor {
         hooks: &mut dyn Hooks,
     ) -> Result<Enrolled, String> {
         self.with(
+            false,
             |s| {
                 if storage(&mut s.session)?.is_none() {
                     db::create_storage(&mut s.session)?;

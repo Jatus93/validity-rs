@@ -42,6 +42,8 @@ struct Action {
     kind: Kind,
     cancel: Arc<AtomicBool>,
     done: bool,
+    /// Cancelled by a suspend rather than by the client.
+    interrupted: bool,
 }
 
 /// Device state.
@@ -96,6 +98,7 @@ impl State {
             kind,
             cancel: Arc::clone(&cancel),
             done: false,
+            interrupted: false,
         });
         Ok(cancel)
     }
@@ -117,14 +120,27 @@ impl State {
         self.action.as_ref().is_some_and(|a| !a.done)
     }
 
-    /// The worker finished the action owning `flag` (a stale finish is ignored).
-    pub fn finished(&mut self, flag: &Arc<AtomicBool>) {
-        if let Some(a) = self
+    /// The worker finished the action owning `flag` (a stale finish is ignored); returns
+    /// whether a suspend interrupted it.
+    pub fn finished(&mut self, flag: &Arc<AtomicBool>) -> bool {
+        match self
             .action
             .as_mut()
             .filter(|a| Arc::ptr_eq(&a.cancel, flag))
         {
-            a.done = true;
+            Some(a) => {
+                a.done = true;
+                a.interrupted
+            }
+            None => false,
+        }
+    }
+
+    /// The system is about to sleep: stop a running action; the claim stays.
+    pub fn interrupt(&mut self) {
+        if let Some(a) = self.action.as_mut().filter(|a| !a.done) {
+            a.interrupted = true;
+            a.cancel.store(true, Ordering::SeqCst);
         }
     }
 
@@ -137,6 +153,20 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn suspend_interrupts_a_running_action_but_keeps_the_claim() {
+        let mut s = State::default();
+        s.claim(claim(":1.1"), true).unwrap();
+        let flag = s.start(":1.1", Kind::Verify).unwrap();
+        s.interrupt();
+        assert!(flag.load(Ordering::SeqCst));
+        assert!(s.finished(&flag), "the worker learns it was interrupted");
+        assert_eq!(s.claimed().unwrap().sender, ":1.1");
+        s.stop(":1.1", Kind::Verify).unwrap();
+        let plain = s.start(":1.1", Kind::Verify).unwrap();
+        assert!(!s.finished(&plain));
+    }
+
     #[test]
     fn a_finished_action_is_stopped_normally_and_does_not_block_the_next() {
         let mut s = State::default();
