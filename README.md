@@ -58,7 +58,8 @@ polkit actions, without its daemon or libfprint) and `validity-rs` (daemon, tool
 files):
 
 ```sh
-(cd packaging/arch/fprintd-clients && makepkg -si)   # replaces the fprintd package
+gpg --recv-keys D4C501DA48EB797A081750939449C2F50996635F   # fprintd maintainer, once
+(cd packaging/arch/fprintd-clients && makepkg -sri)  # replaces the fprintd package
 (cd packaging/arch/validity-rs && makepkg -si)
 sudo systemctl enable --now validityd
 fprintd-list "$USER" && fprintd-verify
