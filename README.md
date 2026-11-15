@@ -72,7 +72,7 @@ needs the setting on, for your session and for the greeter, which runs as `gdm`)
 
 ```sh
 gsettings set org.gnome.login-screen enable-fingerprint-authentication true        # lock screen
-sudo -u gdm env HOME=/var/lib/gdm dbus-run-session \
+sudo -u gdm env HOME=/var/lib/gdm GIO_USE_VFS=local dbus-run-session \
   gsettings set org.gnome.login-screen enable-fingerprint-authentication true      # login screen
 ```
 
