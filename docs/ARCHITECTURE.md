@@ -44,7 +44,7 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `db`, `sid` | on-chip storage, user/finger records (`4b 4a 49 46 45 47 48`), SIDs (`S-1-5-21-111111111-1111111111-1111111111-<uid>`, as python-validity) | via `Channel` | **done** (T580) |
 | `scan` | capture (interrupts on `0x83`), enroll, identify/`match_finger`, LED | via `ImageChannel` | **done** (T580) |
 | `host` | opens the real sensor (DMI, USB, pairing, TLS, init, setup, calibration file) for CLIs and daemon | USB, `/sys`, `/var/lib` | **done** |
-| `validityd` (crate) | `net.reactivated.Fprint` Manager + Device over `zbus`; claim/action rules (`state`), sensor thread (`worker`), polkit/uid checks (`auth`) | D-Bus | **done** (unit tests); ⏳ hardware with `pam_fprintd`/`fprintd-*` |
+| `validityd` (crate) | `net.reactivated.Fprint` Manager + Device over `zbus`; claim/action rules (`state`), sensor thread (`worker`), polkit/uid checks (`auth`) | D-Bus | **done** (T580: `fprintd-*`, polkit, `sudo`) |
 
 Rules that keep this testable:
 
