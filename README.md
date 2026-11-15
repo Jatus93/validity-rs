@@ -52,19 +52,22 @@ sudo ./target/debug/validity-verify 10
 sudo ./target/debug/validity-db --delete RECORD
 ```
 
-Daemon (M6): `validityd` serves fprintd's D-Bus API, so `pam_fprintd`, `fprintd-*` and GNOME
-use the sensor. It needs the `fprintd` package for those clients and the polkit policy, with
-fprintd's own daemon masked:
+Daemon (M6/M7): `validityd` serves fprintd's D-Bus API, so `pam_fprintd`, `fprintd-*` and GNOME
+use the sensor. Install it as two packages: `fprintd-clients` (fprintd's PAM module, clients and
+polkit actions, without its daemon or libfprint) and `validity-rs` (daemon, tools, unit, D-Bus
+files):
 
 ```sh
-sudo pacman -S fprintd && sudo systemctl mask fprintd.service
-cargo build --release
-sudo install -m755 target/release/validityd /usr/local/bin/
-sudo install -m644 packaging/validityd-dbus.conf /etc/dbus-1/system.d/validityd.conf
-sudo install -m644 packaging/validityd.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now validityd
+(cd packaging/arch/fprintd-clients && makepkg -si)   # replaces the fprintd package
+(cd packaging/arch/validity-rs && makepkg -si)
+sudo systemctl enable --now validityd
 fprintd-list "$USER" && fprintd-verify
+# fingerprint for sudo: first auth line of /etc/pam.d/sudo
+#   auth      sufficient  pam_fprintd.so
 ```
+
+The udev rule in `packaging/70-validity.rules` is for development only (running the CLI tools
+without sudo); it isn't packaged, since raw USB access would bypass the daemon.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the sensor works, layers, decisions, known traps
 - [docs/ROADMAP.md](docs/ROADMAP.md) — milestones M0–M7 with acceptance criteria and hardware risk

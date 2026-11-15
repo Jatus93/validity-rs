@@ -120,7 +120,17 @@ Rules that keep this testable:
   (daemon, unit, D-Bus policy and activation file, udev rule; conflicts with `fprintd`) and
   `fprintd-clients`, built from fprintd's source but installing only `pam_fprintd.so`, the
   `fprintd-*` tools and the polkit policy (libfprint only at build time, no daemon). Not a
-  Rust PAM module: it would need `unsafe` FFI for little gain over the stock one.
+  Rust PAM module: it would need `unsafe` FFI for little gain over the stock one. Both
+  PKGBUILDs are in `packaging/arch/`; `fprintd-clients` fails its build if anything it
+  installs links libfprint.
+- **No udev `uaccess` rule in the package.** It would give the logged-in user raw USB access to
+  the sensor. TLS is out of reach without root (the PSK needs the root-only DMI serial), but
+  plain commands are not, and they include python-validity's factory-reset blob. The daemon
+  runs as root, so the rule is only a development convenience.
+- **Suspend.** logind `PrepareForSleep` with a delay inhibitor: a running scan is interrupted
+  (final status `verify-unknown-error`/`enroll-failed`, so clients don't hang), the sensor is
+  closed, and the next request reopens it, as python-validity's `Resume` re-inits. List and
+  verify reopen and retry once if an old connection fails anyway.
   A libfprint driver (option B) stays the long-term alternative; the protocol crate is reusable.
 - **Daemon behaviour.** Callers are identified by their bus uid; another user's data needs
   root or polkit `setusername`, verify/enroll need polkit `verify`/`enroll` (enroll is

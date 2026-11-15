@@ -1,0 +1,43 @@
+# fprintd's clients without its daemon: pam_fprintd, fprintd-{enroll,verify,list,delete} and
+# the polkit actions, for use with validityd (validity-rs). makepkg -si
+pkgname=fprintd-clients
+pkgver=1.94.5
+pkgrel=1
+pkgdesc="fprintd PAM module, command-line clients and polkit actions, without the fprintd daemon"
+arch=(x86_64)
+url="https://fprint.freedesktop.org/"
+license=(GPL-2.0-or-later)
+depends=(glib2 glibc pam polkit systemd-libs)
+# libfprint is needed only to configure fprintd's build; nothing installed links it.
+makedepends=(git glib2-devel libfprint meson)
+conflicts=(fprintd)
+source=("git+https://gitlab.freedesktop.org/libfprint/fprintd.git?signed#tag=v$pkgver")
+b2sums=('e9fec866da871cdae2f3312b8428209237f94312c6baa622cb1d71960d2de422c7aab339b75c05607cb915da28ad0135c9cf3538fbde9df1700a36d5f9547ba8')
+validpgpkeys=(
+  D4C501DA48EB797A081750939449C2F50996635F # Marco Trevisan (Treviño) <mail@3v1n0.net>
+)
+
+build() {
+  arch-meson fprintd build -D gtk_doc=false -D man=false -D systemd=false \
+    -D pam_modules_dir=/usr/lib/security
+  meson compile -C build
+}
+
+package() {
+  local stage="$srcdir/stage" f
+  meson install -C build --destdir "$stage"
+  install -Dm755 -t "$pkgdir/usr/bin" "$stage"/usr/bin/fprintd-*
+  install -Dm755 -t "$pkgdir/usr/lib/security" "$stage/usr/lib/security/pam_fprintd.so"
+  install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" \
+    "$stage/usr/share/polkit-1/actions/net.reactivated.fprint.device.policy"
+  if [[ -d "$stage/usr/share/locale" ]]; then
+    cp -a "$stage/usr/share/locale" "$pkgdir/usr/share/"
+  fi
+  # Guard the point of this package: nothing may need libfprint at runtime.
+  for f in "$pkgdir"/usr/bin/fprintd-* "$pkgdir/usr/lib/security/pam_fprintd.so"; do
+    if readelf -d "$f" | grep -q 'NEEDED.*libfprint'; then
+      echo "$f links libfprint" >&2
+      return 1
+    fi
+  done
+}

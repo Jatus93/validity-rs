@@ -1,0 +1,6 @@
+# D-Bus activation: start validityd when a client asks for net.reactivated.Fprint.
+[D-BUS Service]
+Name=net.reactivated.Fprint
+Exec=/bin/false
+User=root
+SystemdService=validityd.service

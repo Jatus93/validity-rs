@@ -7,12 +7,12 @@ Conflicts=fprintd.service
 [Service]
 Type=dbus
 BusName=net.reactivated.Fprint
-ExecStart=/usr/local/bin/validityd
+ExecStart=/usr/bin/validityd
 Restart=on-failure
 RestartSec=2
 # Needs root for the DMI serial (machine-bound keys) and USB; confine the rest.
 ProtectSystem=strict
-ReadWritePaths=/var/lib/validity-rs
+StateDirectory=validity-rs
 ProtectHome=true
 PrivateTmp=true
 NoNewPrivileges=true
