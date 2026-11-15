@@ -2,8 +2,11 @@
 # Turns on fingerprint authentication with validityd, idempotently:
 #   - sudo:            `auth sufficient pam_fprintd.so` first in /etc/pam.d/sudo
 #   - admin prompts:   /etc/pam.d/polkit-1 trying the finger first (shadows /usr/lib/pam.d/polkit-1)
-#   - login screen:    GDM dconf profile + locked system db (the greeter is a per-boot dynamic user)
 #   - lock screen:     your own org.gnome.login-screen setting
+# Not the GDM login screen: GNOME >= 51 only offers the fingerprint when re-authenticating an
+# open session (authServicesLegacy.js: `_connectFingerprintManager` returns unless reauthOnly);
+# GNOME 50 still offered it at login. Earlier versions of this script set up GDM
+# dconf files for it; a normal run now removes them.
 # Run as your normal user; it uses sudo for the system files. Safe to run again: it only writes
 # what differs. Everything it adds carries a "validity-rs" marker, and --undo removes exactly that.
 #
@@ -98,19 +101,6 @@ undo_sudo() {
   say sudo "restored (password only, unless you added pam_fprintd yourself)"
 }
 
-gdm_setup() {
-  local changed=0
-  put "$GDM_PROFILE" "$PROFILE_CONTENT" && changed=1
-  put "$GDM_DB" "$DB_CONTENT" && changed=1
-  put "$GDM_LOCK" "$LOCK_CONTENT" && changed=1
-  if ((changed)); then
-    [[ -z $ROOT ]] && $SUDO dconf update
-    say "login screen" "enabled (takes effect after a reboot)"
-  else
-    say "login screen" "already enabled"
-  fi
-}
-
 gdm_undo() {
   local changed=0
   unput "$GDM_PROFILE" && changed=1
@@ -118,9 +108,9 @@ gdm_undo() {
   unput "$GDM_LOCK" && changed=1
   if ((changed)); then
     [[ -z $ROOT ]] && $SUDO dconf update
-    say "login screen" "restored (after a reboot)"
+    say "login screen" "removed our GDM dconf files (unused by GNOME >= 51)"
   else
-    say "login screen" "nothing of ours"
+    say "login screen" "password; GNOME >= 51 offers the finger only to unlock"
   fi
 }
 
@@ -141,7 +131,7 @@ check() {
   say sudo "$s"
   grep -qF "$MARK" "$POLKIT_PAM" 2>/dev/null && s="fingerprint first" || s="not set by us"
   say "admin prompts" "$s"
-  [[ -f $GDM_DB ]] && [[ -f $GDM_LOCK ]] && s="enabled (locked)" || s="not set by us"
+  [[ -f $GDM_DB ]] && s="stale GDM files (run the script to remove)" || s="password (GNOME offers the finger only to unlock)"
   say "login screen" "$s"
   if [[ -z $ROOT ]]; then
     say "lock screen" "$(gsettings get $KEY enable-fingerprint-authentication)"
@@ -171,7 +161,7 @@ main() {
       setup_sudo
       put "$POLKIT_PAM" "$POLKIT_CONTENT" && say "admin prompts" "fingerprint first, password fallback" ||
         say "admin prompts" "already use the fingerprint"
-      gdm_setup
+      gdm_undo # GNOME >= 51 ignores it at initial login; remove what older runs added
       lock_screen true
       ;;
     *) sed -n '2,15p' "$0" >&2; exit 2 ;;

@@ -70,39 +70,18 @@ fprintd-list "$USER" && fprintd-verify
 All of the following is automated, idempotently, by `tools/setup_fingerprint_auth.sh`
 (`--check` reports, `--undo` removes what it added).
 
-Fingerprint in GNOME: GDM ships `gdm-fingerprint`, which already uses `pam_fprintd`; GNOME only
-needs `org.gnome.login-screen enable-fingerprint-authentication` on. For the lock screen that is
-your own setting:
+Fingerprint in GNOME: the lock screen uses GDM's `gdm-fingerprint` PAM service, which already
+uses `pam_fprintd`; it only needs your `org.gnome.login-screen enable-fingerprint-authentication`
+setting on:
 
 ```sh
 gsettings set org.gnome.login-screen enable-fingerprint-authentication true
 ```
 
-The login screen runs as a per-boot dynamic user (GDM ≥ 49), so set it system-wide for GDM's
-dconf profile, locked so the greeter's own settings can't override it. Files:
-
-`/etc/dconf/profile/gdm` (replaces `/usr/share/dconf/profile/gdm`, adding the `gdm` system db):
-
-```
-user-db:user
-system-db:gdm
-file-db:/usr/share/gdm/greeter-dconf-defaults
-```
-
-`/etc/dconf/db/gdm.d/90-fingerprint`:
-
-```
-[org/gnome/login-screen]
-enable-fingerprint-authentication=true
-```
-
-`/etc/dconf/db/gdm.d/locks/90-fingerprint`:
-
-```
-/org/gnome/login-screen/enable-fingerprint-authentication
-```
-
-Then compile the databases with `sudo dconf update` and restart GDM (or reboot).
+The GDM login screen itself can't use it on GNOME 51: its rewritten login code
+(`authServicesLegacy.js`) connects to the fingerprint reader only when re-authenticating an open
+session (lock screen). GNOME 50 (`gdm/util.js`) also offered it at the initial login; no driver
+or configuration change brings that back.
 
 Admin prompts (polkit dialogs, `pkexec`): an `/etc/pam.d/polkit-1` that tries the finger first
 (it shadows the packaged `/usr/lib/pam.d/polkit-1`; delete it to undo):
