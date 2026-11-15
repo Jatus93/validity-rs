@@ -30,8 +30,8 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `tls::prf`, `tls::padding` | key derivation, CBC padding | none | **done** (tested) |
 | `tls::record` | sign/verify (HMAC) + encrypt/decrypt records | none | **done** (tested) |
 | `tls::keys` | machine-bound PSK keys, master secret, key block | none | **done** (tested) |
-| `tls::handshake` | ClientHello … Finished state machine | via `Transport` | next |
-| `transport` | `trait Transport { cmd(), wait_int() }` + USB impl | USB | |
+| `tls::handshake` | ClientHello … Finished state machine (sans-IO typestate) | none | **done** (fake sensor) |
+| `transport` | `trait Transport { cmd(), wait_int() }` + USB impl | USB | next |
 | `flash` | partition table, pairing blob, flash info | via TLS | |
 | `firmware` | parse/upload `.xpfwext` | via TLS | |
 | `calibration` | calibration capture + combine (see the stale-file bug below) | via TLS | |
@@ -72,6 +72,15 @@ Rules that keep this testable:
   secret and PRF intermediates. Best effort: moved stack copies aren't covered.
 - **No DMI fallback.** python-validity uses `"VirtualBox"`/`"0"` if DMI can't be read, which
   silently derives wrong keys; we fail instead. Non-ASCII or NUL-containing fields are rejected.
+
+- **Handshake is sans-IO** (`start` → `on_server_hello` → `on_server_finished`, a typestate
+  per step): it takes reply bytes and returns flights, so the USB `44000000` prefix and the
+  transport stay out of it and every step is unit-testable. Kept quirks: ECDH against the
+  sensor's static key, client `Finished` not hashed, ClientHello extension length 2 short,
+  odd `Certificate` length fields. Deliberate fixes: fixed 32-byte coordinates in
+  `ClientKeyExchange` (python-validity strips leading zeros), strict framing (no zero-padding
+  of truncated headers), constant-time `Finished` compare, RFC 6979 deterministic ECDSA.
+  Strictness is a bet to re-check at M2 against the real sensor.
 
 ## Open decisions
 
