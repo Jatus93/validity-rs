@@ -99,7 +99,8 @@ Rules that keep this testable:
   2 before anything is written. An interrupted upload is resumed by re-running it from 0: the
   sensor only reports firmware once the signature (`42`) is accepted.
 - **Scan retries are bounded.** python-validity retries failed enroll/identify attempts forever
-  (anything but a USB error); we retry up to `scan::MAX_ATTEMPTS` in a row, then give up.
+  (anything but a USB error); we retry up to `scan::MAX_ATTEMPTS` (10) in a row, then give up. Seen on the T580:
+  `6b` status `0x0526` (image not merged, retry) and scan problem `0x80000`.
 - **The host calibration file is checked.** Scanning tools refuse a `calib-data.bin` whose
   leading hash doesn't match the clean slate in flash, instead of capturing with stale data.
 - **Sessions are not freed.** python-validity reboots the sensor (`05 02 00` over TLS) on exit

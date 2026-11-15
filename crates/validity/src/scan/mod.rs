@@ -14,8 +14,10 @@ use crate::db::DbError;
 
 /// Poll interval for interrupts, so cancellation is noticed (python-validity: 100 ms).
 const POLL: Duration = Duration::from_millis(100);
-/// Consecutive failed attempts before giving up (python-validity retries forever).
-pub const MAX_ATTEMPTS: usize = 5;
+/// Consecutive failed attempts before giving up (python-validity retries forever). On the T580
+/// the sensor rejects some enrollment images with status `0x0526` several times in a row
+/// (2026-11-15), so 5 was too few.
+pub const MAX_ATTEMPTS: usize = 10;
 
 /// LED pattern while scanning (`glow_start_scan`).
 const GLOW_START: &str = "3920bf0200ffff0000019900200000000099990000000000000000000000000020000000000000000000000000ffff000000990020000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
