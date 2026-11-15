@@ -50,7 +50,7 @@ pub enum ContentType {
 ///
 /// The host seals with (`sign_key`, `encryption_key`) and opens with (`validation_key`,
 /// `decryption_key`) from the key block; splitting the key block is `tls::keys`' job.
-#[derive(Clone)]
+#[derive(Clone, zeroize::ZeroizeOnDrop)]
 pub struct DirectionKeys {
     /// HMAC-SHA256 key.
     pub mac_key: [u8; KEY_LEN],

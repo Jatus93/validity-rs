@@ -9,7 +9,7 @@ plus the Lenovo firmware file, but plan for it).
 |---|---|---|---|
 | M0 | Scaffold, PRF, CBC padding | none | ✅ vectors from RFC/stdlib pass; strict padding errors |
 | M0.1 | Record layer: HMAC sign/verify, AES-256-CBC encrypt/decrypt | none | ✅ vectors from stdlib `hmac` + `cryptography`; tamper/length tests; constant-time MAC compare |
-| M0.2 | Machine-bound PSK keys from DMI; master secret + key block split | none | vectors computed independently from the reference's constants |
+| M0.2 | Machine-bound PSK keys from DMI; master secret + key block split | none | ✅ vectors from the RFC PRF + reference constants (`tools/gen_vectors.py`); verified on hardware at M2 when the stored pairing decrypts |
 | M0.3 | Handshake state machine against a fake transport | none | completes against a fake sensor built from the same spec; byte-exact replay thanks to injected randomness |
 | M1 | USB transport + read-only probe CLI: open device, `identify_sensor` (`0x75`), ROM/flash info | **read** | prints sensor type `57K0`, firmware version, partitions on the T580 |
 | M1.1 | *Optional:* capture a reference session (`usbmon`) from python-validity | read | only if M2 needs real traffic to debug; needs a temporary python-validity install outside the repo |

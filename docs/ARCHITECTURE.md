@@ -29,8 +29,8 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 |---|---|---|---|
 | `tls::prf`, `tls::padding` | key derivation, CBC padding | none | **done** (tested) |
 | `tls::record` | sign/verify (HMAC) + encrypt/decrypt records | none | **done** (tested) |
-| `tls::keys` | machine-bound PSK keys, master secret, key block | none | next |
-| `tls::handshake` | ClientHello … Finished state machine | via `Transport` | |
+| `tls::keys` | machine-bound PSK keys, master secret, key block | none | **done** (tested) |
+| `tls::handshake` | ClientHello … Finished state machine | via `Transport` | next |
 | `transport` | `trait Transport { cmd(), wait_int() }` + USB impl | USB | |
 | `flash` | partition table, pairing blob, flash info | via TLS | |
 | `firmware` | parse/upload `.xpfwext` | via TLS | |
@@ -68,6 +68,11 @@ Rules that keep this testable:
 - **Crypto crate generation:** `aes 0.8` / `cbc 0.1` / `hmac 0.12` / `sha2 0.10` (the
   `cipher 0.4`/`digest 0.10` generation). Newer majors exist; move them together, not one by one.
 
+- **Key material is zeroized on drop** (`zeroize`): `DirectionKeys`, `PskKeys`, the master
+  secret and PRF intermediates. Best effort: moved stack copies aren't covered.
+- **No DMI fallback.** python-validity uses `"VirtualBox"`/`"0"` if DMI can't be read, which
+  silently derives wrong keys; we fail instead. Non-ASCII or NUL-containing fields are rejected.
+
 ## Open decisions
 
 - **Talking to PAM/GNOME.** Option A: our daemon owns `net.reactivated.Fprint` and the stock
@@ -75,8 +80,6 @@ Rules that keep this testable:
   `fprintd`, whose daemon claims the same bus name). Option B: a libfprint driver upstream
   instead — the "right" long-term home, but C, and libfprint has avoided this sensor family
   because of the TLS/pairing layer. Recommendation: A first, keep the protocol crate reusable.
-- **Zeroizing key material.** Keys are plain arrays today. Add `zeroize` when `tls::keys` lands,
-  since that is where long-lived secrets (PSK, master secret) appear.
 - **Tables and blobs** (`blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, ~2,300 lines of
   data): generate Rust constants with a script from the pinned reference rather than hand-copying.
 
