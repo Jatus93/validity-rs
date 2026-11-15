@@ -67,6 +67,31 @@ fprintd-list "$USER" && fprintd-verify
 #   auth      sufficient  pam_fprintd.so
 ```
 
+Fingerprint in GNOME (GDM ships `gdm-fingerprint`, which already uses `pam_fprintd`; GNOME only
+needs the setting on, for your session and for the greeter, which runs as `gdm`):
+
+```sh
+gsettings set org.gnome.login-screen enable-fingerprint-authentication true        # lock screen
+sudo -u gdm env HOME=/var/lib/gdm dbus-run-session \
+  gsettings set org.gnome.login-screen enable-fingerprint-authentication true      # login screen
+```
+
+Admin prompts (polkit dialogs, `pkexec`): an `/etc/pam.d/polkit-1` that tries the finger first
+(it shadows the packaged `/usr/lib/pam.d/polkit-1`; delete it to undo):
+
+```
+#%PAM-1.0
+auth       sufficient   pam_fprintd.so
+auth       include      system-auth
+account    include      system-auth
+password   include      system-auth
+session    include      system-auth
+```
+
+A fingerprint login does not unlock the GNOME keyring (that needs the password), so GNOME asks
+for the password the first time something uses the keyring. Remote logins are unaffected:
+`pam_fprintd` skips sessions with a remote host.
+
 The udev rule in `packaging/70-validity.rules` is for development only (running the CLI tools
 without sudo); it isn't packaged, since raw USB access would bypass the daemon.
 
