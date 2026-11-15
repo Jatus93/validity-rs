@@ -1,0 +1,37 @@
+//! How commands reach the sensor. Everything above this module talks to [`Transport`] only.
+
+mod usb;
+
+pub use usb::UsbTransport;
+
+/// Sends one command and returns the sensor's reply (python-validity's `Usb.cmd`).
+pub trait Transport {
+    /// Writes `command` to the bulk OUT endpoint and reads one reply from bulk IN.
+    ///
+    /// # Errors
+    /// [`TransportError`] when USB I/O fails or times out.
+    fn cmd(&mut self, command: &[u8]) -> Result<Vec<u8>, TransportError>;
+}
+
+/// Why a USB exchange failed.
+#[derive(Debug)]
+pub enum TransportError {
+    /// No `06cb:009a` on the bus.
+    NotFound,
+    /// Opening or claiming the device failed (often: permissions on `/dev/bus/usb`).
+    Open(std::io::Error),
+    /// A bulk transfer failed or timed out.
+    Transfer(nusb::transfer::TransferError),
+}
+
+impl std::fmt::Display for TransportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound => write!(f, "sensor 06cb:009a not found"),
+            Self::Open(e) => write!(f, "cannot open the sensor: {e}"),
+            Self::Transfer(e) => write!(f, "USB transfer failed: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for TransportError {}

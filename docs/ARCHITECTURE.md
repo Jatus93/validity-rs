@@ -31,7 +31,8 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `tls::record` | sign/verify (HMAC) + encrypt/decrypt records | none | **done** (tested) |
 | `tls::keys` | machine-bound PSK keys, master secret, key block | none | **done** (tested) |
 | `tls::handshake` | ClientHello … Finished state machine (sans-IO typestate) | none | **done** (fake sensor) |
-| `transport` | `trait Transport { cmd(), wait_int() }` + USB impl | USB | next |
+| `transport` | `trait Transport { cmd() }` + `nusb` USB impl (`wait_int` when capture needs it) | USB | **done** (needs hardware run) |
+| `command`, `probe` | reply status/LE reader; read-only `01`/`3e`/`43 02` + parsers | via `Transport` | **done** |
 | `flash` | partition table, pairing blob, flash info | via TLS | |
 | `firmware` | parse/upload `.xpfwext` | via TLS | |
 | `calibration` | calibration capture + combine (see the stale-file bug below) | via TLS | |
@@ -55,9 +56,11 @@ Rules that keep this testable:
 - **License: MIT**, same as python-validity, with its copyright kept in `LICENSE`.
 - **Reference implementation pinned** as a git submodule (`reference/python-validity`, 0.15 /
   `a6bbc21`). Port behaviour from there; when they differ on purpose, say so in a comment.
-- **USB: prefer `nusb`** (pure Rust) over `rusb`/libusb. Upstream issue #272 ties this sensor's
-  init failures on Python 3.14 to libusb 1.0.30 timing; a libusb-free transport is a cheap way
-  to find out whether that's the cause. Decide at M1 with the hardware in hand.
+- **USB: `nusb` 0.2** (pure Rust, blocking `transfer_blocking`) over `rusb`/libusb. Upstream
+  issue #272 ties this sensor's init failures to libusb 1.0.30 timing; going libusb-free sidesteps
+  that. Dropping the transport does not reset the device (python-validity's `close` does).
+- **Device access** via a udev `uaccess` rule (`packaging/70-validity.rules`), not by running
+  the driver as root for development.
 
 - **Record layer (`tls::record`).** MAC-then-encrypt as the sensor requires, with **no
   sequence number in the MAC** (the sensor's protocol, unlike RFC 5246; replay protection must

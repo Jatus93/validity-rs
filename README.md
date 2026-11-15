@@ -5,14 +5,22 @@ A Rust driver for Synaptics/Validity **match-on-chip** fingerprint sensors, star
 [python-validity](https://github.com/uunicorn/python-validity). Goal: replace
 python-validity + open-fprintd and work with the stock `pam_fprintd` / GNOME / `fprintd-*`.
 
-**Status: M0.3** — the whole TLS layer without hardware: PRF, CBC padding, record protection,
-key derivation and the handshake (tested against a fake sensor). No hardware access yet.
+**Status: M1** — the whole TLS layer (tested against a fake sensor) and a read-only USB probe
+(awaiting its first run on hardware). No hardware access yet.
 
 ```sh
 git submodule update --init      # reference/python-validity, pinned to 0.15
 cargo test                       # unit tests, no sensor needed
 python3 -I tools/gen_vectors.py         # regenerate the PRF and key vectors (stdlib only)
 python3 -I tools/gen_record_vectors.py  # regenerate the record vectors (needs `cryptography`)
+```
+
+Read-only probe (sends only ROM/flash/firmware info queries; never writes or resets):
+
+```sh
+sudo install -m644 packaging/70-validity.rules /etc/udev/rules.d/   # once, or use sudo below
+sudo udevadm control --reload && sudo udevadm trigger --attr-match=idVendor=06cb
+cargo run --bin validity-probe
 ```
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the sensor works, layers, decisions, known traps
