@@ -13,7 +13,7 @@ plus the Lenovo firmware file, but plan for it).
 | M0.3 | Handshake state machine against a fake transport | none | ✅ completes against a fake sensor (own framing, verifies CertificateVerify + Finished); byte-exact replay with a seeded RNG; fault tests |
 | M1 | USB transport + read-only probe CLI: open device, `identify_sensor` (`0x75`), ROM/flash info | **read** | code ✅ (`validity-probe`, unit-tested with scripted replies); ⏳ hardware run on the T580 pending (needs sudo or the udev rule) |
 | M1.1 | *Optional:* capture a reference session (`usbmon`) from python-validity | read | only if M2 needs real traffic to debug; needs a temporary python-validity install outside the repo |
-| M2 | TLS session with an already-paired sensor | read | `tls.cmd` roundtrip with the stored pairing |
+| M2 | TLS session with an already-paired sensor | read | code ✅ (`tls::session`, `flash::pairing`, `validity-tls-check`; fake-sensor tests); ⏳ hardware run pending |
 | M3 | Pairing + flash partitioning + firmware upload (resumable) | **write** | fresh sensor → paired → firmware loaded; survives an interrupted upload |
 | M4 | Calibration (from zero after reset) | write | calibration stored; no stale-host-file combining |
 | M5 | Capture, enroll, identify, on-chip DB | write | enroll 1 finger, 10/10 verifies on the same finger, 0/10 on another |

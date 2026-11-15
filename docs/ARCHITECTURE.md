@@ -31,6 +31,7 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `tls::record` | sign/verify (HMAC) + encrypt/decrypt records | none | **done** (tested) |
 | `tls::keys` | machine-bound PSK keys, master secret, key block | none | **done** (tested) |
 | `tls::handshake` | ClientHello … Finished state machine (sans-IO typestate) | none | **done** (fake sensor) |
+| `tls::session` | handshake over `Transport` (`44000000` prefix), then app-data commands | via `Transport` | **done** (fake sensor) |
 | `transport` | `trait Transport { cmd() }` + `nusb` USB impl (`wait_int` when capture needs it) | USB | **done** (needs hardware run) |
 | `command`, `probe` | reply status/LE reader; read-only `01`/`3e`/`43 02` + parsers | via `Transport` | **done** |
 | `flash` | `read_flash` command; pairing partition parse (PSK-decrypted key, firmware-signed sensor ECDH key, cert) | via `Transport` | pairing parse **done** (fixture); writes at M3 |
@@ -84,6 +85,11 @@ Rules that keep this testable:
   `ClientKeyExchange` (python-validity strips leading zeros), strict framing (no zero-padding
   of truncated headers), constant-time `Finished` compare, RFC 6979 deterministic ECDSA.
   Strictness is a bet to re-check at M2 against the real sensor.
+
+- **Before-TLS init is not sent yet.** python-validity sends `19` and the `init_hardcoded` blob
+  (and `init_hardcoded_clean_slate` without firmware) before reading the pairing. The checks
+  skip them to stay strictly read-only; if the sensor refuses without them, generate the blobs
+  from `blobs_9a.py` and add them, with the user's OK.
 
 ## Open decisions
 

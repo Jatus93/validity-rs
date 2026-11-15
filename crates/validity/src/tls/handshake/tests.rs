@@ -3,8 +3,8 @@ use p256::ecdsa::SigningKey;
 use rand_chacha::ChaCha20Rng;
 use rand_core::SeedableRng;
 
-use super::fake_sensor::{FakeSensor, Fault};
 use super::{ClientIdentity, HandshakeError, start};
+use crate::tls::fake_sensor::{FakeSensor, Fault};
 use crate::tls::keys::SessionKeys;
 
 fn identity() -> ClientIdentity {

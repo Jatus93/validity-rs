@@ -15,10 +15,7 @@
 //! the transcript, so both `Finished` messages are computed over the same hash.
 
 mod messages;
-mod wire;
 
-#[cfg(test)]
-mod fake_sensor;
 #[cfg(test)]
 mod tests;
 
@@ -33,7 +30,7 @@ use zeroize::Zeroizing;
 use super::keys::{self, MASTER_SECRET_LEN, RANDOM_LEN, SessionKeys};
 use super::prf::prf;
 use super::record::{self, ContentType, IV_LEN};
-use wire::{CHANGE_CIPHER_SPEC, HANDSHAKE};
+use super::wire::{self, CHANGE_CIPHER_SPEC, HANDSHAKE, WireError};
 
 /// `Finished` verify-data length.
 const VERIFY_LEN: usize = 12;
@@ -71,6 +68,15 @@ pub enum HandshakeError {
     BadRecord,
     /// The sensor's `Finished` verify data is wrong (different keys or transcript).
     BadFinished,
+}
+
+impl From<WireError> for HandshakeError {
+    fn from(e: WireError) -> Self {
+        match e {
+            WireError::Malformed => Self::Malformed,
+            WireError::Unsupported => Self::Unsupported,
+        }
+    }
 }
 
 /// Waiting for the sensor's `ServerHello` flight.

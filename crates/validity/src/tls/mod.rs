@@ -5,3 +5,8 @@ pub mod keys;
 pub mod padding;
 pub mod prf;
 pub mod record;
+pub mod session;
+mod wire;
+
+#[cfg(test)]
+mod fake_sensor;

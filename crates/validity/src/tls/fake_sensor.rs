@@ -176,4 +176,28 @@ impl FakeSensor {
         self.keys = Some(keys);
         [record(0x14, &[1]), record(0x16, &sealed)].concat()
     }
+
+    /// Answers one application-data command with `00 00 || command reversed`.
+    pub fn answer_app(&self, flight: &[u8]) -> Vec<u8> {
+        let keys = self.keys.as_ref().expect("handshake done");
+        let recs = records(flight);
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].0, 0x17);
+        let mut command = record::open(
+            &keys.host_to_sensor,
+            ContentType::ApplicationData,
+            &recs[0].1,
+        )
+        .unwrap();
+        command.reverse();
+        let reply = [&[0, 0][..], &command].concat();
+        let sealed = record::seal(
+            &keys.sensor_to_host,
+            ContentType::ApplicationData,
+            &reply,
+            &[0x6b; 16],
+        )
+        .unwrap();
+        record(0x17, &sealed)
+    }
 }

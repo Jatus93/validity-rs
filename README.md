@@ -21,6 +21,7 @@ Read-only probe (sends only ROM/flash/firmware info queries; never writes or res
 sudo install -m644 packaging/70-validity.rules /etc/udev/rules.d/   # once, or use sudo below
 sudo udevadm control --reload && sudo udevadm trigger --attr-match=idVendor=06cb
 cargo run --bin validity-probe
+sudo ./target/debug/validity-tls-check   # M2: pairing + TLS handshake (root: DMI serial)
 ```
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the sensor works, layers, decisions, known traps
