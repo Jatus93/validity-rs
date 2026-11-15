@@ -116,6 +116,11 @@ Rules that keep this testable:
   fprintd's `net.reactivated.Fprint.Device.xml`), so the stock `pam_fprintd.so`, `fprintd-*`
   and GNOME talk to it unchanged. On Arch those ship in the `fprintd` package, together with
   the polkit actions we check; its own `fprintd.service` must be masked (the bus name is ours).
+  That is the **test setup only**. Packaging (M7) ships two packages instead: `validity-rs`
+  (daemon, unit, D-Bus policy and activation file, udev rule; conflicts with `fprintd`) and
+  `fprintd-clients`, built from fprintd's source but installing only `pam_fprintd.so`, the
+  `fprintd-*` tools and the polkit policy (libfprint only at build time, no daemon). Not a
+  Rust PAM module: it would need `unsafe` FFI for little gain over the stock one.
   A libfprint driver (option B) stays the long-term alternative; the protocol crate is reusable.
 - **Daemon behaviour.** Callers are identified by their bus uid; another user's data needs
   root or polkit `setusername`, verify/enroll need polkit `verify`/`enroll` (enroll is

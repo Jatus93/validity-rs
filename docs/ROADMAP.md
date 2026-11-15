@@ -19,7 +19,7 @@ plus the Lenovo firmware file, but plan for it).
 | M4 | Calibration (from zero after reset) | write | ✅ on the T580 (2026-11-15): 57K0 FM-3367-001 (type 0x199); 3 scans + clean slate from zero, 13,512-byte clean slate written to partition 6; needs `init_hardcoded` first |
 | M5 | Capture, enroll, identify, on-chip DB | write | ✅ on the T580 (2026-11-15): right index enrolled (11 images), 10/10 matched, another finger 0/10 |
 | M6 | Daemon: `net.reactivated.Fprint` over D-Bus (`zbus`), systemd unit, udev rule | read | code ✅ (`validityd`, `packaging/validityd.service`, D-Bus policy; state/worker tests); ⏳ `fprintd-list` / `fprintd-verify` / `fprintd-enroll` / `sudo` via `pam_fprintd` on the T580 |
-| M7 | Suspend/resume, re-enumeration, packaging (PKGBUILD) | read | 20 suspend cycles without a stuck sensor |
+| M7 | Suspend/resume, re-enumeration, packaging (PKGBUILD) | read | 20 suspend cycles without a stuck sensor; `validity-rs` + `fprintd-clients` packages install cleanly with no masked units |
 
 **Why M0.3 no longer waits for a capture (2026-11-15):** python-validity is uninstalled and was
 misbehaving on this sensor, so a recorded session is expensive and may not even be a good
