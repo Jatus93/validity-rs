@@ -43,7 +43,8 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `sensor` | hw registers, `identify_sensor`, reboot | via TLS | **done** |
 | `db`, `sid` | on-chip storage, user/finger records (`4b 4a 49 46 45 47 48`), SIDs (`S-1-5-21-111111111-1111111111-1111111111-<uid>`, as python-validity) | via `Channel` | **done** (T580) |
 | `scan` | capture (interrupts on `0x83`), enroll, identify/`match_finger`, LED | via `ImageChannel` | **done** (T580) |
-| daemon (separate crate, later) | `net.reactivated.Fprint` D-Bus API, systemd + udev | D-Bus | |
+| `host` | opens the real sensor (DMI, USB, pairing, TLS, init, setup, calibration file) for CLIs and daemon | USB, `/sys`, `/var/lib` | **done** |
+| `validityd` (crate) | `net.reactivated.Fprint` Manager + Device over `zbus`; claim/action rules (`state`), sensor thread (`worker`), polkit/uid checks (`auth`) | D-Bus | **done** (unit tests); ⏳ hardware with `pam_fprintd`/`fprintd-*` |
 
 Rules that keep this testable:
 
@@ -110,11 +111,20 @@ Rules that keep this testable:
 
 ## Open decisions
 
-- **Talking to PAM/GNOME.** Option A: our daemon owns `net.reactivated.Fprint` and the stock
-  `pam_fprintd.so` + `fprintd-*` clients talk to it (needs `fprintd-clients`, not the full
-  `fprintd`, whose daemon claims the same bus name). Option B: a libfprint driver upstream
-  instead — the "right" long-term home, but C, and libfprint has avoided this sensor family
-  because of the TLS/pairing layer. Recommendation: A first, keep the protocol crate reusable.
+- **Talking to PAM/GNOME — decided (2026-11-15): option A.** `validityd` owns
+  `net.reactivated.Fprint` and implements fprintd's Manager/Device interface (contract:
+  fprintd's `net.reactivated.Fprint.Device.xml`), so the stock `pam_fprintd.so`, `fprintd-*`
+  and GNOME talk to it unchanged. On Arch those ship in the `fprintd` package, together with
+  the polkit actions we check; its own `fprintd.service` must be masked (the bus name is ours).
+  A libfprint driver (option B) stays the long-term alternative; the protocol crate is reusable.
+- **Daemon behaviour.** Callers are identified by their bus uid; another user's data needs
+  root or polkit `setusername`, verify/enroll need polkit `verify`/`enroll` (enroll is
+  `auth_self_keep` in fprintd's policy, which blocks a hijacked session from adding its own
+  finger and then using it for `sudo`). Root is not asked. A match counts only if the sensor's
+  matched user record is the claimed user's (the sensor matches against everyone).
+  Re-enrolling a finger replaces the old print after the new one is stored. The sensor is
+  opened on the first request and reopened after a USB/TLS failure; while it scans, finger
+  lists are served from a per-user cache.
 - **Tables and blobs** (`blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, ~2,300 lines of
   data): generate Rust constants with a script from the pinned reference rather than hand-copying.
 

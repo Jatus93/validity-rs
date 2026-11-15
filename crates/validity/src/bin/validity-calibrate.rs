@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use validity::calibration::{self, Calibration};
 use validity::capture::setup;
 
-const DEFAULT_FILE: &str = common::CALIB_FILE;
+const DEFAULT_FILE: &str = validity::host::CALIB_FILE;
 
 fn main() -> ExitCode {
     match run() {

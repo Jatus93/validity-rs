@@ -1,0 +1,24 @@
+[Unit]
+Description=Fingerprint daemon for Synaptics/Validity 06cb:009a (validity-rs)
+Documentation=https://github.com/uunicorn/python-validity
+# We serve fprintd's bus name; never run both.
+Conflicts=fprintd.service
+
+[Service]
+Type=dbus
+BusName=net.reactivated.Fprint
+ExecStart=/usr/local/bin/validityd
+Restart=on-failure
+RestartSec=2
+# Needs root for the DMI serial (machine-bound keys) and USB; confine the rest.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/validity-rs
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictRealtime=true
+
+[Install]
+WantedBy=multi-user.target

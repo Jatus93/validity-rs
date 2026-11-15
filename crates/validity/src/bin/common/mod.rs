@@ -1,79 +1,29 @@
-//! Shared by the CLI checks: open the TLS channel with the pairing stored in the sensor.
-//! Read-only: DMI, one `read_flash` of the pairing partition, then the handshake.
+//! Shared by the CLI tools: opening the sensor (via [`validity::host`], printing each step),
+//! console progress for scans, finger names and the invoking uid.
 
-use rand_core::OsRng;
-use validity::flash::{self, pairing};
-use validity::tls::keys::psk_keys;
-use validity::tls::session::Session;
-use validity::transport::{Transport, UsbTransport};
+pub use validity::host::Paired;
+
+fn print(line: &str) {
+    println!("{line}");
+}
 
 /// Opens the channel without the start-up sequence (the read-only checks).
-#[allow(dead_code)] // not every binary uses both
+#[allow(dead_code)] // not every binary uses every helper
 pub fn open_paired() -> Result<Paired, String> {
     open_paired_with(false)
 }
 
-pub type Paired = Session<UsbTransport, OsRng>;
-
-fn dmi(field: &str) -> Result<String, String> {
-    let path = format!("/sys/class/dmi/id/{field}");
-    std::fs::read_to_string(&path)
-        .map(|s| s.trim().to_owned())
-        .map_err(|e| format!("{path}: {e} (product_serial needs root)"))
-}
-
-/// Opens the channel. With `init`, first sends python-validity's start-up sequence
-/// ([`validity::init::send_init`]), which capture needs.
+/// Opens the channel; with `init`, sends the start-up sequence first.
 #[allow(dead_code)]
 pub fn open_paired_with(init: bool) -> Result<Paired, String> {
-    let psk = psk_keys(&dmi("product_name")?, &dmi("product_serial")?)
-        .map_err(|e| format!("DMI: {e:?}"))?;
-    let mut usb = UsbTransport::open().map_err(|e| e.to_string())?;
-    if init {
-        let fw = validity::init::send_init(&mut usb).map_err(|e| format!("init: {e:?}"))?;
-        println!(
-            "init: ok (firmware {})",
-            if fw { "loaded" } else { "not loaded" }
-        );
-    }
-    let command = flash::read_command(flash::TLS_PARTITION, 0, flash::TLS_FLASH_SIZE);
-    let reply = usb.cmd(&command).map_err(|e| e.to_string())?;
-    let image = flash::parse_read_reply(&reply).map_err(|e| format!("read_flash: {e:?}"))?;
-    println!("pairing partition: read {} bytes", image.len());
-    let pairing = pairing::parse(image, &psk, &pairing::firmware_key())
-        .map_err(|e| format!("pairing: {e:?}"))?;
-    println!(
-        "pairing: ok (cert {} bytes, sensor key signed by firmware)",
-        pairing.identity.cert.len()
-    );
-    let session = Session::open(usb, OsRng, &pairing.identity, &pairing.sensor_key)
-        .map_err(|e| format!("TLS handshake: {e:?}"))?;
-    println!("TLS handshake: ok");
-    Ok(session)
+    validity::host::open(init, &mut print).map_err(|e| e.to_string())
 }
 
-/// Where `validity-calibrate --write` saves the host calibration data.
-#[allow(dead_code)]
-pub const CALIB_FILE: &str = "/var/lib/validity-rs/calib-data.bin";
-
-/// Opens the channel with init, reads the sensor setup and the host calibration data,
-/// refusing a file that doesn't match the clean slate in flash.
+/// Opens the sensor ready to scan.
 #[allow(dead_code)]
 pub fn open_for_scanning() -> Result<(Paired, validity::capture::setup::Setup, Vec<u8>), String> {
-    use validity::calibration;
-    let mut session = open_paired_with(true)?;
-    let setup =
-        validity::capture::setup::read(&mut session).map_err(|e| format!("setup: {e:?}"))?;
-    let stored = calibration::stored_clean_slate(&mut session)
-        .map_err(|e| format!("partition 6: {e:?}"))?
-        .ok_or("no clean slate in flash: run validity-calibrate --write")?;
-    let file = std::fs::read(CALIB_FILE).map_err(|e| format!("{CALIB_FILE}: {e}"))?;
-    let data = calibration::host_data(&file, &stored)
-        .ok_or(format!(
-            "{CALIB_FILE} does not match the flash: run validity-calibrate --write"
-        ))?
-        .to_vec();
-    Ok((session, setup, data))
+    let s = validity::host::open_scanner(&mut print).map_err(|e| e.to_string())?;
+    Ok((s.session, s.setup, s.calib))
 }
 
 /// Prints progress; gives up waiting for a finger after `timeout`.

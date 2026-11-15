@@ -6,7 +6,7 @@ A Rust driver for Synaptics/Validity **match-on-chip** fingerprint sensors, star
 python-validity + open-fprintd and work with the stock `pam_fprintd` / GNOME / `fprintd-*`.
 
 **Status: M2** — on the T580 the probe works and the TLS channel opens with the existing
-pairing. Firmware extension uploaded (M3a). Calibrated from zero (M4). Enroll and identify work on the T580 (M5). Next: the D-Bus daemon for `fprintd`/PAM (M6).
+pairing. Firmware extension uploaded (M3a). Calibrated from zero (M4). Enroll and identify work on the T580 (M5). The D-Bus daemon (M6) is written and awaiting its first run with `fprintd` clients.
 
 ```sh
 git submodule update --init      # reference/python-validity, pinned to 0.15
@@ -50,6 +50,20 @@ sudo ./target/debug/validity-db                       # list storage, users, fin
 sudo ./target/debug/validity-enroll right-index-finger
 sudo ./target/debug/validity-verify 10
 sudo ./target/debug/validity-db --delete RECORD
+```
+
+Daemon (M6): `validityd` serves fprintd's D-Bus API, so `pam_fprintd`, `fprintd-*` and GNOME
+use the sensor. It needs the `fprintd` package for those clients and the polkit policy, with
+fprintd's own daemon masked:
+
+```sh
+sudo pacman -S fprintd && sudo systemctl mask fprintd.service
+cargo build --release
+sudo install -m755 target/release/validityd /usr/local/bin/
+sudo install -m644 packaging/validityd-dbus.conf /etc/dbus-1/system.d/validityd.conf
+sudo install -m644 packaging/validityd.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now validityd
+fprintd-list "$USER" && fprintd-verify
 ```
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the sensor works, layers, decisions, known traps

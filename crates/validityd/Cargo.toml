@@ -1,0 +1,16 @@
+[package]
+name = "validityd"
+version = "0.0.1"
+description = "net.reactivated.Fprint D-Bus daemon for Synaptics/Validity match-on-chip sensors, so pam_fprintd and fprintd-* work"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-channel = "2.5.0"
+nix = { version = "0.32.0", features = ["user"] }
+validity = { path = "../validity" }
+zbus = "5.13.2"
+
+[lints]
+workspace = true

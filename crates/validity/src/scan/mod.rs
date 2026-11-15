@@ -45,6 +45,18 @@ pub trait Hooks {
     fn pause(&mut self);
 }
 
+impl<H: Hooks + ?Sized> Hooks for &mut H {
+    fn cancelled(&mut self) -> bool {
+        (**self).cancelled()
+    }
+    fn event(&mut self, event: Event) {
+        (**self).event(event);
+    }
+    fn pause(&mut self) {
+        (**self).pause();
+    }
+}
+
 /// Why a scan failed.
 #[derive(Debug)]
 pub enum ScanError<E> {
