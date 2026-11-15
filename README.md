@@ -67,6 +67,9 @@ fprintd-list "$USER" && fprintd-verify
 #   auth      sufficient  pam_fprintd.so
 ```
 
+All of the following is automated, idempotently, by `tools/setup_fingerprint_auth.sh`
+(`--check` reports, `--undo` removes what it added).
+
 Fingerprint in GNOME: GDM ships `gdm-fingerprint`, which already uses `pam_fprintd`; GNOME only
 needs `org.gnome.login-screen enable-fingerprint-authentication` on. For the lock screen that is
 your own setting:
