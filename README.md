@@ -67,14 +67,39 @@ fprintd-list "$USER" && fprintd-verify
 #   auth      sufficient  pam_fprintd.so
 ```
 
-Fingerprint in GNOME (GDM ships `gdm-fingerprint`, which already uses `pam_fprintd`; GNOME only
-needs the setting on, for your session and for the greeter, which runs as `gdm`):
+Fingerprint in GNOME: GDM ships `gdm-fingerprint`, which already uses `pam_fprintd`; GNOME only
+needs `org.gnome.login-screen enable-fingerprint-authentication` on. For the lock screen that is
+your own setting:
 
 ```sh
-gsettings set org.gnome.login-screen enable-fingerprint-authentication true        # lock screen
-sudo -u gdm env HOME=/var/lib/gdm GIO_USE_VFS=local dbus-run-session \
-  gsettings set org.gnome.login-screen enable-fingerprint-authentication true      # login screen
+gsettings set org.gnome.login-screen enable-fingerprint-authentication true
 ```
+
+The login screen runs as a per-boot dynamic user (GDM ≥ 49), so set it system-wide for GDM's
+dconf profile, locked so the greeter's own settings can't override it. Files:
+
+`/etc/dconf/profile/gdm` (replaces `/usr/share/dconf/profile/gdm`, adding the `gdm` system db):
+
+```
+user-db:user
+system-db:gdm
+file-db:/usr/share/gdm/greeter-dconf-defaults
+```
+
+`/etc/dconf/db/gdm.d/90-fingerprint`:
+
+```
+[org/gnome/login-screen]
+enable-fingerprint-authentication=true
+```
+
+`/etc/dconf/db/gdm.d/locks/90-fingerprint`:
+
+```
+/org/gnome/login-screen/enable-fingerprint-authentication
+```
+
+Then compile the databases with `sudo dconf update` and restart GDM (or reboot).
 
 Admin prompts (polkit dialogs, `pkexec`): an `/etc/pam.d/polkit-1` that tries the finger first
 (it shadows the packaged `/usr/lib/pam.d/polkit-1`; delete it to undo):
