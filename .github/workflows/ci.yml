@@ -19,7 +19,7 @@ jobs:
     name: fmt, clippy, tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -30,7 +30,7 @@ jobs:
     name: tests on MSRV 1.88
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install 1.88 --profile minimal
       - run: cargo +1.88 test --workspace --locked
 
@@ -43,7 +43,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git rust meson glib2-devel libfprint pam polkit \
             curl dbus innoextract systemd
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Check the tag matches pkgver
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -75,7 +75,7 @@ jobs:
           rm -f dist/*-debug-*
           (cd dist && sha256sum *.pkg.tar.zst > SHA256SUMS)
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: arch-packages
           path: dist/
@@ -88,7 +88,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           name: arch-packages
           path: dist
