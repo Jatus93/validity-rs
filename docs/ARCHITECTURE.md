@@ -43,6 +43,7 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `sensor` | hw registers, `identify_sensor`, reboot | via TLS | **done** |
 | `db`, `sid` | on-chip storage, user/finger records (`4b 4a 49 46 45 47 48`), SIDs (`S-1-5-21-111111111-1111111111-1111111111-<uid>`, as python-validity) | via `Channel` | **done** (T580) |
 | `scan` | capture (interrupts on `0x83`), enroll, identify/`match_finger`, LED | via `ImageChannel` | **done** (T580) |
+| `prints` | a Unix user's prints: list, delete (user record dropped with its last finger), verify (a match counts only for the caller's own user record), enroll (old print of that finger deleted only after the new one is stored) | via `ImageChannel` | **done** (fake sensor) |
 | `host` | opens the real sensor (DMI, USB, pairing, TLS, init, setup, calibration file) for CLIs and daemon | USB, `/sys`, `/var/lib` | **done** |
 | `validityd` (crate) | `net.reactivated.Fprint` Manager + Device over `zbus`; claim/action rules (`state`), sensor thread (`worker`), polkit/uid checks (`auth`) | D-Bus | **done** (T580: `fprintd-*`, polkit, `sudo`) |
 
@@ -142,7 +143,11 @@ Rules that keep this testable:
   `auth_self_keep` in fprintd's policy, which blocks a hijacked session from adding its own
   finger and then using it for `sudo`). Root is not asked. A match counts only if the sensor's
   matched user record is the claimed user's (the sensor matches against everyone).
-  Re-enrolling a finger replaces the old print after the new one is stored. The sensor is
+  Re-enrolling a finger replaces the old print after the new one is stored. These rules
+  live in the library (`prints`), not the daemon, so they are tested against the fake sensor;
+  the polkit rule is a pure function (`auth::required`) with its own tests. A claim held by a
+  disconnected client is taken over only by a caller that checked *that* bus name, so two
+  callers racing for the same stale claim can't evict each other. The sensor is
   opened on the first request and reopened after a USB/TLS failure; while it scans, finger
   lists are served from a per-user cache.
 - **Tables and blobs** (`blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, ~2,300 lines of
