@@ -7,7 +7,9 @@ use std::time::Duration;
 use crate::blobs::DB_WRITE_ENABLE;
 use crate::capture::setup::{self, Setup};
 use crate::command::{Channel, ImageChannel};
+use crate::db::identity_bytes;
 use crate::probe::RomInfo;
+use crate::sid::Sid;
 use crate::tables;
 
 use super::{Event, Hooks};
@@ -23,6 +25,12 @@ pub struct FakeSensor {
     next_record: u16,
     /// Whether `5e` matches.
     pub matches: bool,
+    /// Whether the `StgWindsor` storage exists (`4b`); creating it (`47` under 1) sets it.
+    pub storage: bool,
+    /// The user every `4a` lookup finds: record id and `(record, subtype)` of each finger.
+    pub user: Option<(u16, Vec<(u16, u16)>)>,
+    /// Raises no interrupts at all (a finger that never comes), so hooks cancel the scan.
+    pub silent: bool,
 }
 
 impl FakeSensor {
@@ -35,6 +43,9 @@ impl FakeSensor {
             update_calls: 0,
             next_record: 20,
             matches: true,
+            storage: true,
+            user: None,
+            silent: false,
         }
     }
 
@@ -81,15 +92,22 @@ impl FakeSensor {
                 }
             }
             0x1a => vec![0x91, 0x04],
+            0x4b if !self.storage => vec![0xb3, 0x04],
             0x4b => {
                 let mut p = vec![3, 0, 0, 0, 11, 0, 0, 0];
                 p.extend(b"StgWindsor\0");
                 ok(&p)
             }
-            0x4a => vec![0xb3, 0x04],
+            0x4a => self
+                .user
+                .as_ref()
+                .map_or_else(|| vec![0xb3, 0x04], user_reply),
             0x45 => ok(&[0; 24]),
             0x47 => {
                 self.next_record += 1;
+                if c[1..5] == [1, 0, 4, 0] {
+                    self.storage = true;
+                }
                 if c[3] == 0x0b {
                     self.interrupts.push_back(vec![0]);
                 }
@@ -118,6 +136,26 @@ impl FakeSensor {
     }
 }
 
+/// A `4a` reply for `(record id, fingers)`; the identity is uid 1000's SID.
+fn user_reply((dbid, fingers): &(u16, Vec<(u16, u16)>)) -> Vec<u8> {
+    let id = identity_bytes(&Sid::for_uid(1000));
+    let count = u16::try_from(fingers.len()).unwrap();
+    let id_len = u16::try_from(id.len()).unwrap();
+    let mut p: Vec<u8> = [*dbid, count, 0, id_len]
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    for &(record, subtype) in fingers {
+        p.extend(
+            [record, subtype, 3, 0x100]
+                .iter()
+                .flat_map(|x| x.to_le_bytes()),
+        );
+    }
+    p.extend(id);
+    [&[0, 0][..], &p].concat()
+}
+
 impl Channel for FakeSensor {
     type Error = ();
     fn cmd(&mut self, c: &[u8]) -> Result<Vec<u8>, ()> {
@@ -132,7 +170,7 @@ impl ImageChannel for FakeSensor {
     }
 
     fn wait_interrupt(&mut self, _: Duration) -> Result<Option<Vec<u8>>, ()> {
-        Ok(self.interrupts.pop_front())
+        Ok(self.interrupts.pop_front().filter(|_| !self.silent))
     }
 }
 

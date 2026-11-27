@@ -12,6 +12,7 @@ pub mod flash;
 pub mod fwext;
 pub mod host;
 pub mod init;
+pub mod prints;
 pub mod probe;
 pub mod scan;
 pub mod sensor;

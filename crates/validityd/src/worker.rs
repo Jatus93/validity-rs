@@ -9,25 +9,7 @@ use validity::sid::Sid;
 
 use crate::state::State;
 
-/// What a verify scan found.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Verdict {
-    /// Matched this user's finger with this subtype.
-    Match(u16),
-    /// Matched another user, or nobody.
-    NoMatch,
-    /// The caller stopped it.
-    Cancelled,
-}
-
-/// What an enrollment ended with.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Enrolled {
-    /// Stored.
-    Done,
-    /// The caller stopped it.
-    Cancelled,
-}
+pub use validity::prints::{Enrolled, Verdict};
 
 /// The sensor operations the daemon needs; errors are messages for the log.
 pub trait Sensor {
