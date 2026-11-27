@@ -14,6 +14,9 @@ use crate::tables;
 
 use super::{Event, Hooks};
 
+/// An enrolled user: owner, record id and `(record, subtype)` of each finger.
+pub type FakeUser = (Sid, u16, Vec<(u16, u16)>);
+
 pub struct FakeSensor {
     pub sent: Vec<Vec<u8>>,
     interrupts: VecDeque<Vec<u8>>,
@@ -29,7 +32,7 @@ pub struct FakeSensor {
     pub storage: bool,
     /// The one enrolled user: owner, record id and `(record, subtype)` of each finger. A
     /// `4a` lookup finds it only by that owner's identity or by that record id.
-    pub user: Option<(Sid, u16, Vec<(u16, u16)>)>,
+    pub user: Option<FakeUser>,
     /// Raises no interrupts at all (a finger that never comes), so hooks cancel the scan.
     pub silent: bool,
 }
@@ -148,7 +151,7 @@ fn asks_for(c: &[u8], owner: &Sid, dbid: u16) -> bool {
 }
 
 /// A `4a` reply for `(owner, record id, fingers)`.
-fn user_reply((owner, dbid, fingers): &(Sid, u16, Vec<(u16, u16)>)) -> Vec<u8> {
+fn user_reply((owner, dbid, fingers): &FakeUser) -> Vec<u8> {
     let id = identity_bytes(owner);
     let count = u16::try_from(fingers.len()).unwrap();
     let id_len = u16::try_from(id.len()).unwrap();
