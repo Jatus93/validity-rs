@@ -1,0 +1,15 @@
+post_install() {
+  echo ">>> validity-rs: run 'validity-setup' as your normal user to load the firmware,"
+  echo ">>> calibrate, enroll a finger and enable the fingerprint for sudo and the lock screen."
+}
+
+post_upgrade() {
+  if systemctl is-active --quiet validityd; then
+    systemctl try-restart validityd
+  fi
+}
+
+pre_remove() {
+  systemctl disable --now validityd 2>/dev/null || true
+  echo ">>> validity-rs: 'validity-pam-setup --undo' (before removing) reverts the PAM changes."
+}

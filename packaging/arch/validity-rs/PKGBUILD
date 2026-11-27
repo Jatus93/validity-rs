@@ -1,16 +1,19 @@
-# Builds validity-rs from this checkout: makepkg -si (in packaging/arch/validity-rs)
+# Builds validity-rs from this checkout: makepkg -si (in packaging/arch/validity-rs).
+# CI builds it the same way and attaches the package to each v$pkgver release.
 pkgname=validity-rs
-pkgver=0.0.1
-pkgrel=2
+pkgver=0.1.0
+pkgrel=1
 pkgdesc="Rust driver and fprintd-compatible daemon for Synaptics/Validity 06cb:009a fingerprint sensors"
 arch=(x86_64)
-url="https://github.com/uunicorn/python-validity"
+url="https://github.com/Jatus93/validity-rs"
 license=(MIT)
-depends=(dbus gcc-libs glibc polkit systemd)
-optdepends=('fprintd-clients: pam_fprintd and fprintd-* tools (packaging/arch/fprintd-clients)')
+# fprintd-clients: pam_fprintd and fprintd-*, built from packaging/arch/fprintd-clients.
+# curl and innoextract: validity-fetch-firmware downloads and unpacks Lenovo's installer.
+depends=(curl dbus fprintd-clients gcc-libs glibc innoextract polkit systemd)
 makedepends=(cargo)
 # We own net.reactivated.Fprint; fprintd's daemon serves the same name.
 conflicts=(fprintd python-validity open-fprintd)
+install=validity-rs.install
 options=(!lto)
 
 _repo() { realpath "$startdir/../../.."; }
@@ -32,6 +35,9 @@ package() {
   for bin in probe tls-check fwext sensor-info calibrate db enroll verify; do
     install -Dm755 "$srcdir/target/release/validity-$bin" "$pkgdir/usr/bin/validity-$bin"
   done
+  install -Dm755 "$repo/tools/validity-setup.sh" "$pkgdir/usr/bin/validity-setup"
+  install -Dm755 "$repo/tools/setup_fingerprint_auth.sh" "$pkgdir/usr/bin/validity-pam-setup"
+  install -Dm755 "$repo/tools/fetch_firmware.sh" "$pkgdir/usr/bin/validity-fetch-firmware"
   install -Dm644 "$repo/packaging/validityd.service" "$pkgdir/usr/lib/systemd/system/validityd.service"
   install -Dm644 "$repo/packaging/validityd-dbus.conf" "$pkgdir/usr/share/dbus-1/system.d/validityd.conf"
   install -Dm644 "$repo/packaging/net.reactivated.Fprint.service" \

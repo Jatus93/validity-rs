@@ -74,12 +74,17 @@ sudo ./target/debug/validity-verify 10
 sudo ./target/debug/validity-db --delete RECORD
 ```
 
-Install (once the AUR packages are published, see `packaging/aur/README.md`):
+Install on Arch from a [release](https://github.com/Jatus93/validity-rs/releases): CI builds
+both packages for every `v*` tag. Download `fprintd-clients-*.pkg.tar.zst`,
+`validity-rs-*.pkg.tar.zst` and `SHA256SUMS` from the release, then:
 
 ```sh
-paru -S validity-rs   # pulls in fprintd-clients
+sha256sum -c SHA256SUMS
+sudo pacman -U fprintd-clients-*.pkg.tar.zst validity-rs-*.pkg.tar.zst   # replaces fprintd
 validity-setup        # guided: firmware, calibration, enrollment, sudo and lock screen
 ```
+
+The packages are not on the AUR yet.
 
 Daemon (M6/M7): `validityd` serves fprintd's D-Bus API, so `pam_fprintd`, `fprintd-*` and GNOME
 use the sensor. Install it as two packages: `fprintd-clients` (fprintd's PAM module, clients and
