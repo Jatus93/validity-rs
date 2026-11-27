@@ -42,10 +42,13 @@ fn fingers_are_the_subtypes_of_the_users_record() {
         fingers(&mut enrolled(7, &[(9, 2), (10, 3)]), &sid()).unwrap(),
         [2, 3]
     );
-    assert!(fingers(&mut FakeSensor::new(), &sid()).unwrap().is_empty());
+    assert_eq!(
+        fingers(&mut FakeSensor::new(), &sid()).unwrap(),
+        [] as [u16; 0]
+    );
     let mut no_storage = enrolled(7, &[(9, 2)]);
     no_storage.storage = false;
-    assert!(fingers(&mut no_storage, &sid()).unwrap().is_empty());
+    assert_eq!(fingers(&mut no_storage, &sid()).unwrap(), [] as [u16; 0]);
 }
 
 #[test]
@@ -123,10 +126,10 @@ fn deleting_the_last_finger_drops_the_user_record() {
 fn deleting_what_is_not_enrolled_changes_nothing() {
     let mut s = enrolled(7, &[(9, 2)]);
     assert_eq!(delete(&mut s, &sid(), Some(3)).unwrap(), 0);
-    assert!(deleted(&s).is_empty());
+    assert_eq!(deleted(&s), [] as [u16; 0]);
     let mut nobody = FakeSensor::new();
     assert_eq!(delete(&mut nobody, &sid(), None).unwrap(), 0);
-    assert!(deleted(&nobody).is_empty());
+    assert_eq!(deleted(&nobody), [] as [u16; 0]);
 }
 
 #[test]
@@ -170,7 +173,7 @@ fn a_cancelled_or_failed_enrollment_keeps_the_old_print() {
         &mut Recorder::default(),
     );
     assert_eq!(r.unwrap(), Enrolled::Cancelled);
-    assert!(deleted(&cancelled).is_empty());
+    assert_eq!(deleted(&cancelled), [] as [u16; 0]);
 
     let mut failing = enrolled(7, &[(9, 2)]);
     failing.scan_errors.extend([0x4f1; 20]); // every capture fails: the scan gives up
@@ -183,7 +186,7 @@ fn a_cancelled_or_failed_enrollment_keeps_the_old_print() {
         &mut Recorder::default(),
     );
     assert!(r.is_err(), "{r:?}");
-    assert!(deleted(&failing).is_empty());
+    assert_eq!(deleted(&failing), [] as [u16; 0]);
 }
 
 #[test]
@@ -220,7 +223,7 @@ fn another_users_finger_never_matches_for_the_caller() {
 #[test]
 fn one_user_cannot_list_or_delete_another_users_prints() {
     let mut s = enrolled_for(1001, 7, &[(9, 2)]);
-    assert!(fingers(&mut s, &sid()).unwrap().is_empty());
+    assert_eq!(fingers(&mut s, &sid()).unwrap(), [] as [u16; 0]);
     assert_eq!(delete(&mut s, &sid(), None).unwrap(), 0);
-    assert!(deleted(&s).is_empty());
+    assert_eq!(deleted(&s), [] as [u16; 0]);
 }

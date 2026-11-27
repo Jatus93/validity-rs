@@ -79,10 +79,10 @@ impl Sensor for UsbSensor {
         self.scanner = None; // closes the USB handle; python-validity re-inits on resume too
     }
 
-    fn verify(&mut self, sid: &Sid, hooks: &mut dyn Hooks) -> Result<Verdict, String> {
+    fn verify(&mut self, sid: &Sid, mut hooks: &mut dyn Hooks) -> Result<Verdict, String> {
         self.with(
             true,
-            |s| prints::verify(&mut s.session, &s.setup, &s.calib, sid, &mut &mut *hooks),
+            |s| prints::verify(&mut s.session, &s.setup, &s.calib, sid, &mut hooks),
             fatal_scan,
         )
     }
@@ -91,20 +91,11 @@ impl Sensor for UsbSensor {
         &mut self,
         sid: &Sid,
         subtype: u16,
-        hooks: &mut dyn Hooks,
+        mut hooks: &mut dyn Hooks,
     ) -> Result<Enrolled, String> {
         self.with(
             false,
-            |s| {
-                prints::enroll(
-                    &mut s.session,
-                    &s.setup,
-                    &s.calib,
-                    sid,
-                    subtype,
-                    &mut &mut *hooks,
-                )
-            },
+            |s| prints::enroll(&mut s.session, &s.setup, &s.calib, sid, subtype, &mut hooks),
             fatal_scan,
         )
     }

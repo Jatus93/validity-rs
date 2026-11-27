@@ -20,7 +20,7 @@ mod tests {
     #[test]
     fn decodes_pairs() {
         assert_eq!(decode("00ff3A"), [0x00, 0xff, 0x3a]);
-        assert!(decode("").is_empty());
+        assert_eq!(decode(""), [] as [u8; 0]);
     }
 
     #[test]

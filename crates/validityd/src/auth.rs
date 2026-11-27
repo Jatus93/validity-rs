@@ -131,8 +131,8 @@ mod tests {
 
     #[test]
     fn root_needs_nothing() {
-        assert!(required(0, 0, Action::Enroll).is_empty());
-        assert!(required(0, 1000, Action::Verify).is_empty());
+        assert_eq!(required(0, 0, Action::Enroll), [] as [&str; 0]);
+        assert_eq!(required(0, 1000, Action::Verify), [] as [&str; 0]);
     }
 
     #[test]

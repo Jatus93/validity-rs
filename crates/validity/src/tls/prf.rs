@@ -94,6 +94,6 @@ mod tests {
 
     #[test]
     fn zero_length_is_empty() {
-        assert!(prf(b"k", b"s", 0).is_empty());
+        assert_eq!(prf(b"k", b"s", 0), [] as [u8; 0]);
     }
 }
