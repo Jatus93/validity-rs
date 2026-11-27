@@ -43,7 +43,7 @@ host ──USB bulk/interrupt──▶ sensor (own CPU + flash, matches fingerpr
 | `sensor` | hw registers, `identify_sensor`, reboot | via TLS | **done** |
 | `db`, `sid` | on-chip storage, user/finger records (`4b 4a 49 46 45 47 48`), SIDs (`S-1-5-21-111111111-1111111111-1111111111-<uid>`, as python-validity) | via `Channel` | **done** (T580) |
 | `scan` | capture (interrupts on `0x83`), enroll, identify/`match_finger`, LED | via `ImageChannel` | **done** (T580) |
-| `prints` | a Unix user's prints: list, delete (user record dropped with its last finger), verify (a match counts only for the caller's own user record), enroll (old print of that finger deleted after the scan, just before the new one is stored) | via `ImageChannel` | **done** (fake sensor) |
+| `prints` | a Unix user's prints: list (in finger order), delete (user record dropped with its last finger), verify (a match counts only for the caller's own user record), enroll (old print of that finger deleted after the scan, just before the new one is stored) | via `ImageChannel` | **done** (fake sensor) |
 | `host` | opens the real sensor (DMI, USB, pairing, TLS, init, setup, calibration file) for CLIs and daemon | USB, `/sys`, `/var/lib` | **done** |
 | `validityd` (crate) | `net.reactivated.Fprint` Manager + Device over `zbus`; claim/action rules (`state`), sensor thread (`worker`), polkit/uid checks (`auth`) | D-Bus | **done** (T580: `fprintd-*`, polkit, `sudo`) |
 

@@ -36,14 +36,18 @@ fn lookup<C: Channel>(ch: &mut C, sid: &Sid) -> Result<Option<User>, DbError<C::
     }
 }
 
-/// Finger subtypes enrolled for `sid` (empty when not enrolled).
+/// Finger subtypes enrolled for `sid`, in finger order (empty when not enrolled). Sorted
+/// because the sensor keeps record order, which a re-enroll changes; clients such as
+/// `fprintd-verify` default to the first finger listed.
 ///
 /// # Errors
 /// [`DbError`].
 pub fn fingers<C: Channel>(ch: &mut C, sid: &Sid) -> Result<Vec<u16>, DbError<C::Error>> {
-    Ok(lookup(ch, sid)?
+    let mut subtypes: Vec<u16> = lookup(ch, sid)?
         .map(|u| u.fingers.iter().map(|f| f.subtype).collect())
-        .unwrap_or_default())
+        .unwrap_or_default();
+    subtypes.sort_unstable();
+    Ok(subtypes)
 }
 
 /// Deletes `sid`'s finger `subtype`, or all its fingers; returns how many. A user record

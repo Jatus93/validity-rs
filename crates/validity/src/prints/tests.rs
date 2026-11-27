@@ -49,6 +49,15 @@ fn fingers_are_the_subtypes_of_the_users_record() {
 }
 
 #[test]
+fn fingers_are_listed_in_finger_order_not_record_order() {
+    // A re-enrolled right index (subtype 2) gets a newer record than the right middle (3).
+    assert_eq!(
+        fingers(&mut enrolled(7, &[(9, 3), (12, 2)]), &sid()).unwrap(),
+        [2, 3]
+    );
+}
+
+#[test]
 fn a_match_counts_only_for_the_callers_own_record() {
     let mut h = Recorder::default();
     let mut mine = enrolled(7, &[(9, 2)]);
