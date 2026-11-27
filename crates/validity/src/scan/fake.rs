@@ -27,8 +27,9 @@ pub struct FakeSensor {
     pub matches: bool,
     /// Whether the `StgWindsor` storage exists (`4b`); creating it (`47` under 1) sets it.
     pub storage: bool,
-    /// The user every `4a` lookup finds: record id and `(record, subtype)` of each finger.
-    pub user: Option<(u16, Vec<(u16, u16)>)>,
+    /// The one enrolled user: owner, record id and `(record, subtype)` of each finger. A
+    /// `4a` lookup finds it only by that owner's identity or by that record id.
+    pub user: Option<(Sid, u16, Vec<(u16, u16)>)>,
     /// Raises no interrupts at all (a finger that never comes), so hooks cancel the scan.
     pub silent: bool,
 }
@@ -101,6 +102,7 @@ impl FakeSensor {
             0x4a => self
                 .user
                 .as_ref()
+                .filter(|(owner, dbid, _)| asks_for(c, owner, *dbid))
                 .map_or_else(|| vec![0xb3, 0x04], user_reply),
             0x45 => ok(&[0; 24]),
             0x47 => {
@@ -136,9 +138,18 @@ impl FakeSensor {
     }
 }
 
-/// A `4a` reply for `(record id, fingers)`; the identity is uid 1000's SID.
-fn user_reply((dbid, fingers): &(u16, Vec<(u16, u16)>)) -> Vec<u8> {
-    let id = identity_bytes(&Sid::for_uid(1000));
+/// Whether `4a` command `c` asks for `owner`'s identity (`4a 0 storage len identity`) or for
+/// record `dbid` (`4a dbid 0 0`).
+fn asks_for(c: &[u8], owner: &Sid, dbid: u16) -> bool {
+    match c.get(7..) {
+        Some(identity) if !identity.is_empty() => identity == identity_bytes(owner),
+        _ => c[1..3] == dbid.to_le_bytes(),
+    }
+}
+
+/// A `4a` reply for `(owner, record id, fingers)`.
+fn user_reply((owner, dbid, fingers): &(Sid, u16, Vec<(u16, u16)>)) -> Vec<u8> {
+    let id = identity_bytes(owner);
     let count = u16::try_from(fingers.len()).unwrap();
     let id_len = u16::try_from(id.len()).unwrap();
     let mut p: Vec<u8> = [*dbid, count, 0, id_len]

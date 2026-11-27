@@ -7,9 +7,15 @@ fn sid() -> Sid {
     Sid::for_uid(1000)
 }
 
+/// A sensor where uid 1000 (the caller in these tests) is record `user` with `fingers`.
 fn enrolled(user: u16, fingers: &[(u16, u16)]) -> FakeSensor {
+    enrolled_for(1000, user, fingers)
+}
+
+/// A sensor where `uid` is record `user` with `fingers`.
+fn enrolled_for(uid: u32, user: u16, fingers: &[(u16, u16)]) -> FakeSensor {
     let mut s = FakeSensor::new();
-    s.user = Some((user, fingers.to_vec()));
+    s.user = Some((Sid::for_uid(uid), user, fingers.to_vec()));
     s
 }
 
@@ -180,4 +186,22 @@ fn enrolling_creates_the_storage_when_missing() {
         &[1, 0, 4, 0, 3, 0],
         "StgWindsor under root 1"
     );
+}
+
+#[test]
+fn another_users_finger_never_matches_for_the_caller() {
+    // Record 7, the one the sensor matched, belongs to uid 1001; the caller is uid 1000.
+    let mut s = enrolled_for(1001, 7, &[(9, 2)]);
+    assert_eq!(
+        verify(&mut s, &setup_199(), &[], &sid(), &mut Recorder::default()).unwrap(),
+        Verdict::NoMatch
+    );
+}
+
+#[test]
+fn one_user_cannot_list_or_delete_another_users_prints() {
+    let mut s = enrolled_for(1001, 7, &[(9, 2)]);
+    assert!(fingers(&mut s, &sid()).unwrap().is_empty());
+    assert_eq!(delete(&mut s, &sid(), None).unwrap(), 0);
+    assert!(deleted(&s).is_empty());
 }
