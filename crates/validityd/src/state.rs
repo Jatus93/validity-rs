@@ -89,6 +89,13 @@ impl State {
         Ok(())
     }
 
+    /// Bus name `sender` left the bus: if it held the claim, release it as `Release` would
+    /// (cancelling its scan) so the device isn't stuck until the next `Claim`. Returns whether
+    /// it did.
+    pub fn vanished(&mut self, sender: &str) -> bool {
+        self.release(sender).is_ok()
+    }
+
     /// `VerifyStart`/`EnrollStart`: returns the cancel flag for the worker. A finished but
     /// unstopped action is replaced; a running one refuses.
     pub fn start(&mut self, sender: &str, kind: Kind) -> Result<Arc<AtomicBool>, Refusal> {
@@ -252,6 +259,21 @@ mod tests {
         s.stop(":1.1", Kind::Verify).unwrap();
         assert!(flag.load(Ordering::SeqCst));
         assert!(!s.busy());
+    }
+
+    #[test]
+    fn a_vanished_holder_loses_its_claim_and_its_scan() {
+        let mut s = State::default();
+        s.claim(claim(":1.1"), None).unwrap();
+        let scan = s.start(":1.1", Kind::Verify).unwrap();
+        assert!(!s.vanished(":1.2"), "someone else leaving changes nothing");
+        assert!(!scan.load(Ordering::SeqCst));
+        assert!(s.vanished(":1.1"));
+        assert!(scan.load(Ordering::SeqCst), "its scan is cancelled");
+        assert!(s.claimed().is_none());
+        s.claim(claim(":1.2"), None).unwrap();
+        assert!(!s.vanished(":1.1"), "a second notice is a no-op");
+        assert_eq!(s.claimed().unwrap().sender, ":1.2");
     }
 
     #[test]

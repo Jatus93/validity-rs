@@ -3,6 +3,7 @@
 //! in `packaging/`); the sensor is opened lazily on the first request.
 
 mod auth;
+mod clients;
 mod device;
 mod error;
 mod names;
@@ -52,6 +53,12 @@ fn main() -> ExitCode {
     std::thread::spawn(move || {
         if let Err(e) = sleep::watch(&watch_conn, &watch_state, &jobs) {
             eprintln!("validityd: not watching suspend: {e}");
+        }
+    });
+    let (clients_conn, clients_state) = (conn.clone(), Arc::clone(&state));
+    std::thread::spawn(move || {
+        if let Err(e) = clients::watch(&clients_conn, &clients_state) {
+            eprintln!("validityd: not watching for clients leaving: {e}");
         }
     });
     let inner = conn.inner().clone();

@@ -148,9 +148,11 @@ Rules that keep this testable:
   (`47` → status `0x04c3`, seen on the T580; python-validity never re-enrolls), so it can't
   go after the store. A cancelled or failed scan keeps it; only a failed store loses it. These rules
   live in the library (`prints`), not the daemon, so they are tested against the fake sensor;
-  the polkit rule is a pure function (`auth::required`) with its own tests. A claim held by a
-  disconnected client is taken over only by a caller that checked *that* bus name, so two
-  callers racing for the same stale claim can't evict each other. The sensor is
+  the polkit rule is a pure function (`auth::required`) with its own tests. A client that
+  leaves the bus without `Release` (killed, crashed) loses its claim and its scan at once:
+  `clients` watches `NameOwnerChanged`, as fprintd does. As a fallback for a missed signal, a
+  claim held by a disconnected client is taken over only by a caller that checked *that* bus
+  name, so two callers racing for the same stale claim can't evict each other. The sensor is
   opened on the first request and reopened after a USB/TLS failure; while it scans, finger
   lists are served from a per-user cache.
 - **Tables and blobs** (`blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, ~2,300 lines of
