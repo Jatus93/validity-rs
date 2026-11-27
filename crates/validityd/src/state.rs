@@ -54,10 +54,13 @@ pub struct State {
 }
 
 impl State {
-    /// `Claim`. A claim whose connection is gone (`holder_alive` false) is dropped first,
-    /// like fprintd does when a client vanishes.
-    pub fn claim(&mut self, claim: Claim, holder_alive: bool) -> Result<(), Refusal> {
-        if self.claim.is_some() && holder_alive {
+    /// `Claim`. `gone` is a holder's bus name the caller found disconnected; a claim still
+    /// held by that name is dropped first, like fprintd does when a client vanishes. Any
+    /// other claim refuses: it may be newer than that check.
+    pub fn claim(&mut self, claim: Claim, gone: Option<&str>) -> Result<(), Refusal> {
+        if let Some(held) = &self.claim
+            && gone != Some(held.sender.as_str())
+        {
             return Err(Refusal::AlreadyInUse);
         }
         self.cancel();
@@ -156,7 +159,7 @@ mod tests {
     #[test]
     fn suspend_interrupts_a_running_action_but_keeps_the_claim() {
         let mut s = State::default();
-        s.claim(claim(":1.1"), true).unwrap();
+        s.claim(claim(":1.1"), None).unwrap();
         let flag = s.start(":1.1", Kind::Verify).unwrap();
         s.interrupt();
         assert!(flag.load(Ordering::SeqCst));
@@ -170,7 +173,7 @@ mod tests {
     #[test]
     fn a_finished_action_is_stopped_normally_and_does_not_block_the_next() {
         let mut s = State::default();
-        s.claim(claim(":1.1"), true).unwrap();
+        s.claim(claim(":1.1"), None).unwrap();
         let flag = s.start(":1.1", Kind::Verify).unwrap();
         s.finished(&flag);
         assert!(!s.busy());
@@ -202,10 +205,30 @@ mod tests {
     #[test]
     fn one_claim_at_a_time_unless_the_holder_is_gone() {
         let mut s = State::default();
-        s.claim(claim(":1.1"), true).unwrap();
-        assert_eq!(s.claim(claim(":1.2"), true), Err(Refusal::AlreadyInUse));
-        s.claim(claim(":1.2"), false).unwrap();
+        s.claim(claim(":1.1"), None).unwrap();
+        assert_eq!(s.claim(claim(":1.2"), None), Err(Refusal::AlreadyInUse));
+        s.claim(claim(":1.2"), Some(":1.1")).unwrap();
         assert_eq!(s.claimed().unwrap().sender, ":1.2");
+    }
+
+    #[test]
+    fn a_holder_found_gone_is_replaced_once_not_its_successor() {
+        let mut s = State::default();
+        s.claim(claim(":1.1"), None).unwrap();
+        let running = s.start(":1.1", Kind::Verify).unwrap();
+        // :1.2 and :1.3 both saw :1.1 disconnected; :1.2 gets there first.
+        s.claim(claim(":1.2"), Some(":1.1")).unwrap();
+        assert!(
+            running.load(Ordering::SeqCst),
+            "the vanished client's scan is cancelled"
+        );
+        let next = s.start(":1.2", Kind::Verify).unwrap();
+        assert_eq!(
+            s.claim(claim(":1.3"), Some(":1.1")),
+            Err(Refusal::AlreadyInUse)
+        );
+        assert_eq!(s.claimed().unwrap().sender, ":1.2");
+        assert!(!next.load(Ordering::SeqCst), ":1.2's scan keeps running");
     }
 
     #[test]
@@ -215,7 +238,7 @@ mod tests {
             s.start(":1.1", Kind::Verify).err(),
             Some(Refusal::ClaimDevice)
         );
-        s.claim(claim(":1.1"), true).unwrap();
+        s.claim(claim(":1.1"), None).unwrap();
         assert_eq!(s.release(":1.9"), Err(Refusal::ClaimDevice));
         let flag = s.start(":1.1", Kind::Verify).unwrap();
         assert_eq!(
@@ -234,11 +257,11 @@ mod tests {
     #[test]
     fn release_cancels_and_stale_finish_is_ignored() {
         let mut s = State::default();
-        s.claim(claim(":1.1"), true).unwrap();
+        s.claim(claim(":1.1"), None).unwrap();
         let old = s.start(":1.1", Kind::Enroll).unwrap();
         s.release(":1.1").unwrap();
         assert!(old.load(Ordering::SeqCst));
-        s.claim(claim(":1.1"), true).unwrap();
+        s.claim(claim(":1.1"), None).unwrap();
         let new = s.start(":1.1", Kind::Verify).unwrap();
         s.finished(&old);
         assert!(s.busy());

@@ -80,7 +80,7 @@ fn claimed_state() -> (Mutex<State>, Arc<AtomicBool>) {
             username: "u".into(),
             uid: 1000,
         },
-        true,
+        None,
     )
     .unwrap();
     let flag = s.start(":1.1", Kind::Verify).unwrap();

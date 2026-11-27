@@ -60,6 +60,14 @@ fn sender(header: &Header<'_>) -> Result<String, FprintError> {
         .ok_or_else(|| FprintError::Internal("no sender".into()))
 }
 
+/// Whether bus name `name` is still connected (assumed so if the bus can't say).
+async fn connected(conn: &zbus::Connection, name: &str) -> Result<bool, FprintError> {
+    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
+    let name =
+        zbus::names::BusName::try_from(name).map_err(|e| FprintError::Internal(e.to_string()))?;
+    Ok(dbus.name_has_owner(name).await.unwrap_or(true))
+}
+
 /// One journal line per D-Bus call: method, caller, outcome (fprintd's error name if refused).
 fn call_line(call: &str, sender: &str, error: Option<&FprintError>) -> String {
     let Some(e) = error else {
@@ -257,21 +265,16 @@ impl Device {
         let result = async {
             let (username, uid) = auth::authorize(conn, &sender, username, Action::Verify).await?;
             let holder = lock(&self.state).claimed().map(|c| c.sender.clone());
-            let alive = match holder {
-                Some(name) => {
-                    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
-                    let name = zbus::names::BusName::try_from(name)
-                        .map_err(|e| FprintError::Internal(e.to_string()))?;
-                    dbus.name_has_owner(name).await.unwrap_or(true)
-                }
-                None => false,
+            let gone = match holder {
+                Some(name) if !connected(conn, &name).await? => Some(name),
+                _ => None,
             };
             let claim = Claim {
                 sender: sender.clone(),
                 username,
                 uid,
             };
-            lock(&self.state).claim(claim, alive)?;
+            lock(&self.state).claim(claim, gone.as_deref())?;
             Ok(())
         }
         .await;
