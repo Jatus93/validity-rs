@@ -54,9 +54,9 @@ jobs:
           useradd -m builder
           chown -R builder "$GITHUB_WORKSPACE"
           cd packaging/arch/fprintd-clients
-          # The PKGBUILD verifies the signed upstream tag against this key.
-          su builder -c 'gpg --batch --keyserver hkps://keyserver.ubuntu.com \
-            --recv-keys D4C501DA48EB797A081750939449C2F50996635F'
+          # The PKGBUILD verifies the signed upstream tag against this key (pinned by fingerprint
+          # in validpgpkeys); importing it from the repo avoids depending on a keyserver.
+          su builder -c 'gpg --batch --import keys/pgp/*.asc'
           su builder -c 'makepkg --noconfirm'
       - name: Install fprintd-clients
         run: pacman -U --noconfirm packaging/arch/fprintd-clients/fprintd-clients-[0-9]*.pkg.tar.zst
