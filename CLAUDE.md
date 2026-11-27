@@ -28,7 +28,8 @@ and run by the user — they need sudo and a finger on the sensor anyway.
   Unit tests never touch the sensor.
 - RustCrypto for all crypto; constant-time MAC compares; verify padding fully.
 - `cargo test`, `cargo clippy --all-targets` (pedantic, no warnings) and `cargo fmt --check`
-  must pass before a change is done.
+  must pass before a change is done; `tools/test_setup_fingerprint_auth.sh` too when the setup
+  script changes (it runs the script against fake trees, never the real `/etc`).
 - `reference/python-validity` is the pinned spec (0.15). Read it; don't run it from inside the repo.
   Where we deliberately differ from it, say so in a comment.
 

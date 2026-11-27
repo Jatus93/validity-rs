@@ -75,7 +75,9 @@ fprintd-list "$USER" && fprintd-verify
 ```
 
 All of the following is automated, idempotently, by `tools/setup_fingerprint_auth.sh`
-(`--check` reports, `--undo` removes what it added).
+(`--check` reports, `--undo` removes what it added). It refuses to run without
+`pam_fprintd.so`, and replaces each PAM file atomically, so an interrupted run can't leave a
+broken `sudo` stack.
 
 Fingerprint in GNOME: the lock screen uses GDM's `gdm-fingerprint` PAM service, which already
 uses `pam_fprintd`; it only needs your `org.gnome.login-screen enable-fingerprint-authentication`

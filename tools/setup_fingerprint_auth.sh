@@ -24,6 +24,7 @@ SUDO=sudo
 
 SUDO_PAM=$ROOT/etc/pam.d/sudo
 POLKIT_PAM=$ROOT/etc/pam.d/polkit-1
+PAM_MODULE=$ROOT/usr/lib/security/pam_fprintd.so
 GDM_PROFILE=$ROOT/etc/dconf/profile/gdm
 GDM_DB=$ROOT/etc/dconf/db/gdm.d/90-fingerprint
 GDM_LOCK=$ROOT/etc/dconf/db/gdm.d/locks/90-fingerprint
@@ -48,6 +49,23 @@ LOCK_CONTENT="$MARK
 
 say() { printf '%-14s %s\n' "$1" "$2"; }
 
+# Replaces $1 with stdin, mode 644, atomically: a temp file in the same directory renamed
+# over it, so an interrupted run never leaves a half-written PAM file (a broken sudo stack
+# locks you out of sudo). Exits rather than install empty content.
+replace() {
+  local path=$1 dir tmp
+  dir=$(dirname "$path")
+  $SUDO mkdir -p "$dir"
+  tmp=$($SUDO mktemp "$dir/.validity-rs.XXXXXX")
+  if $SUDO tee "$tmp" >/dev/null && $SUDO test -s "$tmp" && $SUDO chmod 644 "$tmp"; then
+    $SUDO mv -f "$tmp" "$path"
+  else
+    $SUDO rm -f "$tmp"
+    echo "could not write $path; left it unchanged" >&2
+    exit 1
+  fi
+}
+
 # Writes $2 to $1 unless it already has exactly that content. Returns 0 if it wrote.
 put() {
   local path=$1 content=$2
@@ -57,18 +75,17 @@ put() {
   if [[ -f $path ]] && ! grep -qF "$MARK" "$path"; then
     $SUDO cp -a "$path" "$path.before-validity-rs" # keep someone else's file
   fi
-  $SUDO mkdir -p "$(dirname "$path")"
-  printf '%s\n' "$content" | $SUDO tee "$path" >/dev/null
-  $SUDO chmod 644 "$path"
+  printf '%s\n' "$content" | replace "$path"
 }
 
 # Removes $1 if this script created it (has the marker); restores a saved original.
 unput() {
   local path=$1
   [[ -f $path ]] && grep -qF "$MARK" "$path" || return 1
-  $SUDO rm -f "$path"
   if [[ -f $path.before-validity-rs ]]; then
-    $SUDO mv "$path.before-validity-rs" "$path"
+    $SUDO mv -f "$path.before-validity-rs" "$path" # one rename: no moment without the file
+  else
+    $SUDO rm -f "$path"
   fi
 }
 
@@ -78,26 +95,18 @@ setup_sudo() {
   if sudo_has_finger; then say sudo "already uses the fingerprint"; return; fi
   [[ -f $SUDO_PAM ]] || { say sudo "no $SUDO_PAM, skipped"; return; }
   # Insert the marker and the line right after the #%PAM-1.0 header (or at the top).
-  local tmp
-  tmp=$(mktemp)
   awk -v mark="$MARK" '
     !done && NR == 1 && /^#%PAM/ { print; print mark; print "auth      sufficient  pam_fprintd.so"; done = 1; next }
     !done { print mark; print "auth      sufficient  pam_fprintd.so"; done = 1 }
-    { print }' "$SUDO_PAM" >"$tmp"
-  $SUDO cp "$tmp" "$SUDO_PAM"
-  rm -f "$tmp"
+    { print }' "$SUDO_PAM" | replace "$SUDO_PAM"
   say sudo "fingerprint first, password fallback"
 }
 
 undo_sudo() {
   grep -qF "$MARK" "$SUDO_PAM" 2>/dev/null || { say sudo "nothing of ours"; return; }
-  local tmp
-  tmp=$(mktemp)
   # Drop the marker line and the pam_fprintd line right after it.
   awk -v mark="$MARK" '$0 == mark { skip = 1; next } skip && /pam_fprintd\.so/ { skip = 0; next } { skip = 0; print }' \
-    "$SUDO_PAM" >"$tmp"
-  $SUDO cp "$tmp" "$SUDO_PAM"
-  rm -f "$tmp"
+    "$SUDO_PAM" | replace "$SUDO_PAM"
   say sudo "restored (password only, unless you added pam_fprintd yourself)"
 }
 
@@ -153,6 +162,11 @@ main() {
       lock_screen false
       ;;
     "")
+      if [[ ! -f $PAM_MODULE ]]; then
+        # Never point sudo at a module that is not installed.
+        echo "no $PAM_MODULE: install fprintd-clients (packaging/arch/fprintd-clients) first" >&2
+        exit 1
+      fi
       if [[ -z $ROOT ]] && ! systemctl is-active --quiet validityd; then
         echo "validityd is not running: sudo systemctl enable --now validityd" >&2
         exit 1
