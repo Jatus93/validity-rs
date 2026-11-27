@@ -99,7 +99,7 @@ pub fn open(
     body: &[u8],
 ) -> Result<Vec<u8>, RecordError> {
     // The smallest body is the IV plus an empty plaintext's MAC padded to three blocks.
-    if body.len() < IV_LEN + MAC_LEN + BLOCK || (body.len() - IV_LEN) % BLOCK != 0 {
+    if body.len() < IV_LEN + MAC_LEN + BLOCK || !(body.len() - IV_LEN).is_multiple_of(BLOCK) {
         return Err(RecordError::Malformed);
     }
     let (iv, ciphertext) = body.split_at(IV_LEN);

@@ -36,7 +36,7 @@ pub fn pad(data: &[u8]) -> Vec<u8> {
 /// # Errors
 /// [`PaddingError`] when `padded` is not block aligned or its padding is invalid.
 pub fn unpad(padded: &[u8]) -> Result<&[u8], PaddingError> {
-    if padded.is_empty() || padded.len() % BLOCK != 0 {
+    if padded.is_empty() || !padded.len().is_multiple_of(BLOCK) {
         return Err(PaddingError::NotBlockAligned);
     }
     let value = padded[padded.len() - 1];
