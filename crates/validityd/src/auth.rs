@@ -29,6 +29,28 @@ impl Action {
 
 const SETUSERNAME: &str = "net.reactivated.fprint.device.setusername";
 
+/// The polkit actions `caller` must hold, in order, to do `action` with `target`'s prints:
+/// none for root (polkit would allow it anyway), and `setusername` first for another user.
+fn required(caller: u32, target: u32, action: Action) -> Vec<&'static str> {
+    match caller {
+        0 => vec![],
+        _ if target == caller => vec![action.id()],
+        _ => vec![SETUSERNAME, action.id()],
+    }
+}
+
+/// Asks polkit for each of `actions`, stopping at the first refusal.
+async fn polkit_all(
+    conn: &zbus::Connection,
+    sender: &str,
+    actions: Vec<&'static str>,
+) -> Result<(), FprintError> {
+    for action in actions {
+        polkit(conn, sender, action).await?;
+    }
+    Ok(())
+}
+
 async fn caller_uid(conn: &zbus::Connection, sender: &str) -> Result<u32, FprintError> {
     let dbus = zbus::fdo::DBusProxy::new(conn)
         .await
@@ -86,12 +108,7 @@ pub async fn authorize(
     .map_err(|e| FprintError::Internal(e.to_string()))?
     .ok_or_else(|| FprintError::PermissionDenied(format!("no such user {username:?}")))?;
     let uid = user.uid.as_raw();
-    if caller != 0 {
-        if uid != caller {
-            polkit(conn, sender, SETUSERNAME).await?;
-        }
-        polkit(conn, sender, action.id()).await?;
-    }
+    polkit_all(conn, sender, required(caller, uid, action)).await?;
     Ok((user.name, uid))
 }
 
@@ -101,9 +118,32 @@ pub async fn check(
     sender: &str,
     action: Action,
 ) -> Result<(), FprintError> {
-    if caller_uid(conn, sender).await? == 0 {
-        Ok(())
-    } else {
-        polkit(conn, sender, action.id()).await
+    let caller = caller_uid(conn, sender).await?;
+    polkit_all(conn, sender, required(caller, caller, action)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Action, SETUSERNAME, required};
+
+    const VERIFY: &str = "net.reactivated.fprint.device.verify";
+    const ENROLL: &str = "net.reactivated.fprint.device.enroll";
+
+    #[test]
+    fn root_needs_nothing() {
+        assert!(required(0, 0, Action::Enroll).is_empty());
+        assert!(required(0, 1000, Action::Verify).is_empty());
+    }
+
+    #[test]
+    fn a_user_needs_the_action_for_their_own_prints() {
+        assert_eq!(required(1000, 1000, Action::Verify), [VERIFY]);
+        assert_eq!(required(1000, 1000, Action::Enroll), [ENROLL]);
+    }
+
+    #[test]
+    fn another_users_prints_need_setusername_first() {
+        assert_eq!(required(1000, 1001, Action::Verify), [SETUSERNAME, VERIFY]);
+        assert_eq!(required(1000, 0, Action::Enroll), [SETUSERNAME, ENROLL]);
     }
 }
