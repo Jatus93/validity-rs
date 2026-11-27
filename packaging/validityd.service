@@ -1,6 +1,6 @@
 [Unit]
 Description=Fingerprint daemon for Synaptics/Validity 06cb:009a (validity-rs)
-Documentation=https://github.com/uunicorn/python-validity
+Documentation=file:///usr/share/doc/validity-rs/README.md
 # We serve fprintd's bus name; never run both.
 Conflicts=fprintd.service
 
@@ -10,15 +10,43 @@ BusName=net.reactivated.Fprint
 ExecStart=/usr/bin/validityd
 Restart=on-failure
 RestartSec=2
-# Needs root for the DMI serial (machine-bound keys) and USB; confine the rest.
+# Runs as root without capabilities: root owns product_serial (machine-bound TLS keys), the
+# USB device node and the state directory, so plain file permissions are enough.
+CapabilityBoundingSet=
+NoNewPrivileges=true
+# Files: read-only system, private /tmp, no homes; state in /var/lib/validity-rs.
 ProtectSystem=strict
 StateDirectory=validity-rs
 ProtectHome=true
 PrivateTmp=true
-NoNewPrivileges=true
+UMask=0077
+# Devices: only raw USB (usbfs, char major "usb_device").
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+# Kernel and other processes.
 ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
 ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+# Network: the system bus socket only (netlink for USB hotplug events).
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+# Process.
+RestrictNamespaces=true
 RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+PrivateIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target
