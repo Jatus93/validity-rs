@@ -113,3 +113,16 @@ fn new_record_enables_writes_and_commits() {
     delete(&mut ch, 9).unwrap();
     assert_eq!(ch.1[0], [0x48, 9, 0]);
 }
+
+proptest::proptest! {
+    /// Database replies come from the sensor: garbage is an error, never a panic.
+    #[test]
+    fn garbage_replies_never_panic(r in crate::robustness_tests::reply()) {
+        let _ = super::parse::not_found(&r);
+        let _ = super::parse::user_storage(&r);
+        let _ = super::parse::user(&r);
+        let _ = super::parse::record_value(&r);
+        let _ = super::parse::record_children(&r);
+        let _ = super::parse::db_info(&r);
+    }
+}

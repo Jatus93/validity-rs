@@ -138,3 +138,46 @@ fn rejects_truncated_and_tampered_replies() {
         Some(HandshakeError::BadRecord)
     );
 }
+
+/// The fake sensor's valid `ServerHello` and `Finished` replies for one handshake.
+fn valid_replies() -> (Vec<u8>, Vec<u8>) {
+    let identity = identity();
+    let mut sensor = sensor(&identity, Fault::None);
+    let sensor_pub = sensor.static_key.public_key();
+    let mut rng = ChaCha20Rng::seed_from_u64(7);
+    let (state, hello) = start(&identity, &sensor_pub, &mut rng);
+    let server_hello = sensor.answer_hello(&hello);
+    let (_, flight2) = state.on_server_hello(&server_hello, &mut rng).unwrap();
+    (server_hello, sensor.answer_finish(&flight2))
+}
+
+proptest::proptest! {
+    // Each case runs ECDH and ECDSA: fewer cases keep `cargo test` quick.
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+
+    /// A damaged `ServerHello` flight is an error, never a panic.
+    #[test]
+    fn a_damaged_server_hello_never_panics(at: usize, byte: u8, cut in 0usize..2048) {
+        let (hello, _) = valid_replies();
+        let reply = crate::robustness_tests::mutate(&hello, at, byte, cut);
+        let identity = identity();
+        let sensor_pub = sensor(&identity, Fault::None).static_key.public_key();
+        let mut rng = ChaCha20Rng::seed_from_u64(7);
+        let (state, _) = start(&identity, &sensor_pub, &mut rng);
+        let _ = state.on_server_hello(&reply, &mut rng);
+    }
+
+    /// A damaged `Finished` flight is rejected (it is MAC'd), never a panic.
+    #[test]
+    fn a_damaged_server_finished_is_rejected(at: usize, byte: u8, cut in 0usize..512) {
+        let (hello, finished) = valid_replies();
+        let reply = crate::robustness_tests::mutate(&finished, at, byte, cut);
+        proptest::prop_assume!(reply != finished);
+        let identity = identity();
+        let sensor_pub = sensor(&identity, Fault::None).static_key.public_key();
+        let mut rng = ChaCha20Rng::seed_from_u64(7);
+        let (state, _) = start(&identity, &sensor_pub, &mut rng);
+        let (state, _) = state.on_server_hello(&hello, &mut rng).unwrap();
+        proptest::prop_assert!(state.on_server_finished(&reply).is_err());
+    }
+}

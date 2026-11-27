@@ -19,6 +19,7 @@ zeroize = { version = "1", features = ["zeroize_derive"] }
 
 [dev-dependencies]
 hex = "0.4"
+proptest = { version = "1", default-features = false, features = ["std"] }
 rand_chacha = "0.3"
 
 [lints]
