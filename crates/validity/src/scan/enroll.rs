@@ -128,13 +128,25 @@ fn update_end<C: ImageChannel>(ch: &mut C) -> Result<(), C::Error> {
     ok(ch, "enrollment end (69 00)", &[0x69, 0, 0, 0, 0]).map(|_| ())
 }
 
-/// Captures until the sensor completes a template; returns `(template, tid)`.
-fn collect<C: ImageChannel>(
+/// A completed enrollment, captured but not yet stored.
+#[derive(Debug)]
+pub struct Template {
+    /// The merged template (tag 0, with its 0x38-byte prefix).
+    template: Vec<u8>,
+    /// The template id the sensor handed back (tag 3).
+    tid: Vec<u8>,
+}
+
+/// Captures until the sensor completes a template. Touches no database record.
+///
+/// # Errors
+/// [`ScanError`]: `Cancelled`, `GaveUp` after too many failed captures, or a sensor error.
+pub fn collect<C: ImageChannel>(
     ch: &mut C,
     setup: &Setup,
     calib: &[u8],
     hooks: &mut impl Hooks,
-) -> Result<(Vec<u8>, Vec<u8>), C::Error> {
+) -> Result<Template, C::Error> {
     let (mut key, mut template, mut failures) = (0, Vec::new(), 0);
     ok(ch, "create enrollment (69 01)", &[0x69, 1, 0, 0, 0])?;
     loop {
@@ -148,7 +160,7 @@ fn collect<C: ImageChannel>(
                 hooks.event(Event::EnrollProgress(update.header.unwrap_or_default()));
                 if let Some(tid) = update.tid {
                     update_end(ch)?; // "done twice for some reason"
-                    return Ok((template, tid));
+                    return Ok(Template { template, tid });
                 }
             }
             Err(ScanError::Cancelled) => {
@@ -166,8 +178,42 @@ fn collect<C: ImageChannel>(
     }
 }
 
-/// `Sensor.enroll`: enrolls finger `subtype` for `sid` (creating the user if needed);
-/// returns the new finger record id.
+/// Stores `template` as finger `subtype` of `sid` (creating the user if needed); returns the
+/// new finger record id. The sensor refuses (status `0x04c3`) a second record for a subtype
+/// the user already has, so a re-enrolled finger's old record must be deleted first.
+/// **Writes.**
+///
+/// # Errors
+/// [`ScanError`]; [`ScanError::Db`] when the database has no `StgWindsor` storage.
+pub fn store<C: ImageChannel>(
+    ch: &mut C,
+    sid: &Sid,
+    subtype: u16,
+    template: &Template,
+    hooks: &mut impl Hooks,
+) -> Result<u16, C::Error> {
+    let storage = storage(ch)?;
+    let user = match db::lookup_user(ch, storage, sid)? {
+        Some(user) => user.dbid,
+        None => db::new_record(ch, storage, TYPE_USER, storage, &db::identity_bytes(sid))?,
+    };
+    let data = finger_data(subtype, &template.template, &template.tid);
+    let finger = db::new_record(ch, user, TYPE_FINGER, storage, &data)?;
+    wait(ch, hooks)?;
+    glow_end(ch)?;
+    Ok(finger)
+}
+
+/// The `StgWindsor` storage's record id.
+fn storage<C: ImageChannel>(ch: &mut C) -> Result<u16, C::Error> {
+    Ok(db::user_storage(ch, STORAGE_NAME)?
+        .ok_or(ScanError::Unexpected("no StgWindsor storage", vec![]))?
+        .dbid)
+}
+
+/// `Sensor.enroll`: [`collect`] then [`store`]; returns the new finger record id. Checks the
+/// storage first so a missing one fails before the user is asked for a dozen touches.
+/// **Writes.**
 ///
 /// # Errors
 /// [`ScanError`]; [`ScanError::Db`] when the database has no `StgWindsor` storage.
@@ -179,22 +225,7 @@ pub fn enroll<C: ImageChannel>(
     subtype: u16,
     hooks: &mut impl Hooks,
 ) -> Result<u16, C::Error> {
-    let storage = db::user_storage(ch, STORAGE_NAME)?
-        .ok_or(ScanError::Unexpected("no StgWindsor storage", vec![]))?
-        .dbid;
-    let (template, tid) = collect(ch, setup, calib, hooks)?;
-    let user = match db::lookup_user(ch, storage, sid)? {
-        Some(user) => user.dbid,
-        None => db::new_record(ch, storage, TYPE_USER, storage, &db::identity_bytes(sid))?,
-    };
-    let finger = db::new_record(
-        ch,
-        user,
-        TYPE_FINGER,
-        storage,
-        &finger_data(subtype, &template, &tid),
-    )?;
-    wait(ch, hooks)?;
-    glow_end(ch)?;
-    Ok(finger)
+    storage(ch)?;
+    let template = collect(ch, setup, calib, hooks)?;
+    store(ch, sid, subtype, &template, hooks)
 }

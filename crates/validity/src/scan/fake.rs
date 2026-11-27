@@ -31,7 +31,8 @@ pub struct FakeSensor {
     /// Whether the `StgWindsor` storage exists (`4b`); creating it (`47` under 1) sets it.
     pub storage: bool,
     /// The one enrolled user: owner, record id and `(record, subtype)` of each finger. A
-    /// `4a` lookup finds it only by that owner's identity or by that record id.
+    /// `4a` lookup finds it only by that owner's identity or by that record id. `48` removes
+    /// a finger from it; a `47` finger for a subtype it still has is refused (`0x04c3`).
     pub user: Option<FakeUser>,
     /// Raises no interrupts at all (a finger that never comes), so hooks cancel the scan.
     pub silent: bool,
@@ -62,6 +63,18 @@ impl FakeSensor {
 
     pub fn opcodes(&self) -> Vec<u8> {
         self.sent.iter().map(|c| c[0]).collect()
+    }
+
+    /// A `47` finger record under the user for a subtype it already has: the real sensor
+    /// refuses it with status 0x04c3 (seen on hardware; python-validity never re-enrolls).
+    fn duplicate_finger(&self, c: &[u8]) -> bool {
+        let Some((_, user, fingers)) = &self.user else {
+            return false;
+        };
+        let subtype = c.get(9..11).map(|b| u16::from_le_bytes([b[0], b[1]]));
+        c[1..3] == user.to_le_bytes()
+            && c[3] == 0x0b
+            && fingers.iter().any(|&(_, t)| Some(t) == subtype)
     }
 
     fn reply(&mut self, c: &[u8]) -> Vec<u8> {
@@ -108,6 +121,7 @@ impl FakeSensor {
                 .filter(|(owner, dbid, _)| asks_for(c, owner, *dbid))
                 .map_or_else(|| vec![0xb3, 0x04], user_reply),
             0x45 => ok(&[0; 24]),
+            0x47 if self.duplicate_finger(c) => vec![0xc3, 0x04],
             0x47 => {
                 self.next_record += 1;
                 if c[1..5] == [1, 0, 4, 0] {
@@ -117,6 +131,13 @@ impl FakeSensor {
                     self.interrupts.push_back(vec![0]);
                 }
                 ok(&self.next_record.to_le_bytes())
+            }
+            0x48 => {
+                let record = u16::from_le_bytes([c[1], c[2]]);
+                if let Some((_, _, fingers)) = &mut self.user {
+                    fingers.retain(|&(r, _)| r != record);
+                }
+                ok(&[])
             }
             0x5e => {
                 self.interrupts

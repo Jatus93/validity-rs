@@ -101,8 +101,10 @@ pub fn verify<C: ImageChannel>(
 }
 
 /// Enrolls finger `subtype` for `sid`, creating the storage if needed. An older print of the
-/// same finger is deleted only once the new one is stored, so a failed or cancelled
-/// enrollment keeps it. **Writes.**
+/// same finger is deleted once the scan has completed, just before the new one is stored:
+/// the sensor refuses two records for one finger, so it cannot go after the store
+/// (python-validity never re-enrolls). A failed or cancelled scan keeps the old print; only
+/// a failure of the store itself loses it. **Writes.**
 ///
 /// # Errors
 /// [`ScanError`] except `Cancelled`, which is an outcome.
@@ -126,14 +128,15 @@ pub fn enroll<C: ImageChannel>(
                 .collect()
         })
         .unwrap_or_default();
-    match scan::enroll::enroll(ch, setup, calib, sid, subtype, hooks) {
-        Ok(_) => {}
+    let template = match scan::enroll::collect(ch, setup, calib, hooks) {
+        Ok(template) => template,
         Err(ScanError::Cancelled) => return Ok(Enrolled::Cancelled),
         Err(e) => return Err(e),
-    }
+    };
     for record in old {
         db::delete(ch, record)?;
     }
+    scan::enroll::store(ch, sid, subtype, &template, hooks)?;
     Ok(Enrolled::Done)
 }
 

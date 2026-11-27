@@ -13,7 +13,7 @@ to it. Read it as specification; don't run it from inside the repo.
 | `validitysensor/usb.py` | 146 | `transport` | bulk out 0x01, bulk in 0x81, interrupt 0x83; `send_init` |
 | `validitysensor/flash.py`, `init_flash.py` | 353 | `flash`, `probe` | ✅ `write_flash`/`write_fw_signature`/`call_cleanups` commands; ✅ `get_flash_info`/`get_fw_info` (probe), `read_flash`, `parse_tls_flash`/`handle_priv`/`handle_ecdh` (`flash::pairing`); writes pending |
 | `validitysensor/upload_fwext.py`, `bin/validity-sensors-firmware` | 169 | `fwext`, `sensor`, `tools/fetch_firmware.sh` | ✅ upload flow (fake sensor); extraction via `innoextract` in the script |
-| `validitysensor/sensor.py` | 928 | `capture`, `calibration`, `sensor` | ✅ `Sensor.open`, `build_cmd_02`, `calibrate`/`average`/`process_calibration_results`, clean slate; ✅ `capture`/`enroll`/`identify`/`match_finger` (`scan`) |
+| `validitysensor/sensor.py` | 928 | `capture`, `calibration`, `sensor` | ✅ `Sensor.open`, `build_cmd_02`, `calibrate`/`average`/`process_calibration_results`, clean slate; ✅ `capture`/`enroll`/`identify`/`match_finger` (`scan`; `enroll` split into `collect` + `store` so a re-enrolled finger's old record can be deleted in between) |
 | `validitysensor/timeslot.py` | 231 | `capture::timeslot` | ✅ ported literally; hand-built instruction tests |
 | `validitysensor/db.py`, `sid.py`, `init_db.py` | 349 | `db`, `sid` | ✅ storage/user/finger records, `init_db` (`db::create_storage`); SIDs per Unix uid |
 | `validitysensor/blobs_9a.py`, `hw_tables.py`, `generated_tables.py`, `table_types.py`, `firmware_tables.py` | ~1,700 | `tables`, `blobs` | ✅ generated (`tools/gen_tables.py`, `tools/extract_blobs.py`) |

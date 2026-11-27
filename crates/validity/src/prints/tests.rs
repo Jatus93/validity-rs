@@ -121,7 +121,7 @@ fn deleting_what_is_not_enrolled_changes_nothing() {
 }
 
 #[test]
-fn re_enrolling_replaces_the_old_print_only_after_the_new_one_is_stored() {
+fn re_enrolling_drops_the_old_print_after_the_scan_and_before_the_store() {
     let mut s = enrollable(enrolled(7, &[(9, 2), (10, 3)]));
     let r = enroll(
         &mut s,
@@ -133,9 +133,19 @@ fn re_enrolling_replaces_the_old_print_only_after_the_new_one_is_stored() {
     );
     assert_eq!(r.unwrap(), Enrolled::Done);
     assert_eq!(deleted(&s), [9], "only the old print of the same finger");
-    let stored = s.sent.iter().position(|c| c[0] == 0x47).unwrap();
+    // The sensor refuses a second record for the same finger, so the old one must go first,
+    // but only once the scan has produced a template.
+    let last_update = s.sent.iter().rposition(|c| c[0] == 0x6b).unwrap();
     let removed = s.sent.iter().position(|c| c[0] == 0x48).unwrap();
-    assert!(stored < removed, "new print stored before the old one goes");
+    let stored = s.sent.iter().position(|c| c[0] == 0x47).unwrap();
+    assert!(
+        last_update < removed,
+        "old print kept until the scan completes"
+    );
+    assert!(
+        removed < stored,
+        "old print gone before the new one is stored"
+    );
 }
 
 #[test]
