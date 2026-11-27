@@ -11,6 +11,7 @@ use crate::capture::program::{self, Mode, ProgramError};
 use crate::capture::setup::Setup;
 use crate::command::{self, CommandError, ImageChannel, Reader};
 use crate::db::DbError;
+use crate::hexlit;
 
 /// Poll interval for interrupts, so cancellation is noticed (python-validity: 100 ms).
 const POLL: Duration = Duration::from_millis(100);
@@ -116,13 +117,6 @@ impl<E> From<DbError<E>> for ScanError<E> {
 
 pub(crate) type Result<T, E> = std::result::Result<T, ScanError<E>>;
 
-pub(crate) fn hex(s: &str) -> Vec<u8> {
-    (0..s.len())
-        .step_by(2)
-        .filter_map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
-        .collect()
-}
-
 pub(crate) fn ask<C: ImageChannel>(ch: &mut C, command: &[u8]) -> Result<Vec<u8>, C::Error> {
     ch.cmd(command).map_err(ScanError::Channel)
 }
@@ -155,12 +149,12 @@ pub(crate) fn wait<C: ImageChannel>(
 
 /// LED: scanning.
 pub(crate) fn glow_start<C: ImageChannel>(ch: &mut C) -> Result<(), C::Error> {
-    ok(ch, "glow start (39)", &hex(GLOW_START)).map(|_| ())
+    ok(ch, "glow start (39)", &hexlit::decode(GLOW_START)).map(|_| ())
 }
 
 /// LED: done.
 pub(crate) fn glow_end<C: ImageChannel>(ch: &mut C) -> Result<(), C::Error> {
-    ok(ch, "glow end (39)", &hex(GLOW_END)).map(|_| ())
+    ok(ch, "glow end (39)", &hexlit::decode(GLOW_END)).map(|_| ())
 }
 
 /// Where the finger was, from `get_prg_status2`.

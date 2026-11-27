@@ -4,6 +4,7 @@
 use super::chunks::{self, Chunk};
 use super::setup::Setup;
 use super::timeslot::{self, TimeslotError, op};
+use crate::hexlit;
 
 /// Which capture to build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,12 +80,6 @@ impl Line {
 
 /// Mode-specific chunks, copied from python-validity (`line_update_type_1`/`_2`).
 fn mode_chunks(mode: Mode, type_1: bool) -> Vec<Chunk> {
-    let hex = |s: &str| {
-        (0..s.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex literal"))
-            .collect()
-    };
     let (detect, recon) = match (mode, type_1) {
         (Mode::Calibrate, _) => return vec![],
         (Mode::Identify, true) => (
@@ -119,11 +114,11 @@ fn mode_chunks(mode: Mode, type_1: bool) -> Vec<Chunk> {
     vec![
         Chunk {
             kind: detect.0,
-            data: hex(detect.1),
+            data: hexlit::decode(detect.1),
         },
         Chunk {
             kind: 0x2e,
-            data: hex(recon),
+            data: hexlit::decode(recon),
         },
     ]
 }

@@ -19,7 +19,8 @@ use crate::worker::{Job, Reply};
 pub const DEVICE_PATH: &str = "/net/reactivated/Fprint/Device/0";
 /// Object path of the manager.
 pub const MANAGER_PATH: &str = "/net/reactivated/Fprint/Manager";
-/// Stages fprintd clients show; the sensor needed 11 touches on the T580.
+/// Stages fprintd clients show. The sensor itself decides when a template is complete (9-12
+/// touches on the T580), so this is the most observed; a shorter enrollment just ends early.
 const ENROLL_STAGES: i32 = 12;
 
 /// `net.reactivated.Fprint.Manager`.

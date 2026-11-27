@@ -10,6 +10,7 @@ pub mod command;
 pub mod db;
 pub mod flash;
 pub mod fwext;
+mod hexlit;
 pub mod host;
 pub mod init;
 pub mod prints;
