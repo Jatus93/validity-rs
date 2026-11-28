@@ -88,6 +88,12 @@ fn call_line(call: &str, sender: &str, error: Option<&FprintError>) -> String {
     format!("{call} from {sender}: refused {name} ({detail})")
 }
 
+/// `method(arg)` for the journal, with the caller's `arg` escaped (`{:?}`): it is any string
+/// a bus client sends, and a raw newline in it would forge journal lines.
+fn call_with(method: &str, arg: &str) -> String {
+    format!("{method}({arg:?})")
+}
+
 /// Logs the call's outcome and passes the result through.
 fn logged<T>(call: &str, sender: &str, result: Result<T, FprintError>) -> Result<T, FprintError> {
     eprintln!(
@@ -181,11 +187,7 @@ impl Device {
             }
         }
         .await;
-        logged(
-            &format!("ListEnrolledFingers({username:?})"),
-            &sender,
-            result,
-        )
+        logged(&call_with("ListEnrolledFingers", username), &sender, result)
     }
 
     /// `DeleteEnrolledFingers` (deprecated, no claim needed).
@@ -203,7 +205,7 @@ impl Device {
         }
         .await;
         logged(
-            &format!("DeleteEnrolledFingers({username:?})"),
+            &call_with("DeleteEnrolledFingers", username),
             &sender,
             result,
         )
@@ -248,7 +250,7 @@ impl Device {
         }
         .await;
         logged(
-            &format!("DeleteEnrolledFinger({finger_name})"),
+            &call_with("DeleteEnrolledFinger", finger_name),
             &sender,
             result,
         )
@@ -279,7 +281,7 @@ impl Device {
             Ok(())
         }
         .await;
-        logged(&format!("Claim({username:?})"), &sender, result)
+        logged(&call_with("Claim", username), &sender, result)
     }
 
     /// `Release`.
@@ -323,7 +325,7 @@ impl Device {
             })
         }
         .await;
-        logged(&format!("VerifyStart({finger_name})"), &sender, result)
+        logged(&call_with("VerifyStart", finger_name), &sender, result)
     }
 
     /// `VerifyStop`.
@@ -358,7 +360,7 @@ impl Device {
             })
         }
         .await;
-        logged(&format!("EnrollStart({finger_name})"), &sender, result)
+        logged(&call_with("EnrollStart", finger_name), &sender, result)
     }
 
     /// `EnrollStop`.
@@ -427,8 +429,16 @@ impl Device {
 
 #[cfg(test)]
 mod tests {
-    use super::call_line;
+    use super::{call_line, call_with};
     use crate::error::FprintError;
+
+    #[test]
+    fn a_callers_argument_cannot_forge_journal_lines() {
+        let forged = "any)\nvalidityd: Claim(\"root\") from :1.1: ok";
+        let call = call_with("VerifyStart", forged);
+        assert!(!call.contains('\n'), "{call}");
+        assert_eq!(call_with("Claim", "gianm"), "Claim(\"gianm\")");
+    }
 
     #[test]
     fn call_lines_name_the_method_caller_and_outcome() {
