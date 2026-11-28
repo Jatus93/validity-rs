@@ -1,6 +1,6 @@
 [package]
 name = "validityd"
-version = "0.2.0"
+version = "0.2.1"
 description = "net.reactivated.Fprint D-Bus daemon for Synaptics/Validity match-on-chip sensors, so pam_fprintd and fprintd-* work"
 edition.workspace = true
 license.workspace = true
