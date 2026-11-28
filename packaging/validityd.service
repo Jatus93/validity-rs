@@ -20,6 +20,10 @@ StateDirectory=validity-rs
 ProtectHome=true
 PrivateTmp=true
 UMask=0077
+# uid 0 owns these and reads them without any capability; the daemon needs none of them
+# (NSS lookups use passwd/group only). "-": a file that doesn't exist is fine.
+InaccessiblePaths=-/etc/shadow -/etc/shadow- -/etc/gshadow -/etc/gshadow-
+InaccessiblePaths=-/etc/sudoers -/etc/sudoers.d -/etc/ssh -/etc/polkit-1/rules.d
 # Devices: only raw USB (usbfs, char major "usb_device").
 DevicePolicy=closed
 DeviceAllow=char-usb_device rw
