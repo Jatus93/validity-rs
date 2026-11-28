@@ -123,7 +123,7 @@ Rules that keep this testable:
   never over an earlier one; with ten kept, or if the move fails, saves are refused) and
   treated as empty: fail closed, but the daemon stays on the bus instead of restart-looping
   while `sudo` waits on it. The digest assumes a finger record never changes after enroll;
-  python-validity's identify writes nothing after the match (to be confirmed on the T580).
+  python-validity's identify writes nothing after the match (a first verify on the T580 matched; repeated ones to be confirmed).
   Consequences: prints enrolled before this change, or with the CLI `validity-enroll`, are not
   listed and must be re-enrolled through `fprintd-enroll`.
 - **The job queue is bounded.** D-Bus handlers `try_send` into an 8-slot queue and answer

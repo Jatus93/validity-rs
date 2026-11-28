@@ -24,8 +24,10 @@ plus the Lenovo firmware file, but plan for it).
 **Security audit (2026-11-28):** fixed in code, unit-tested: validityd accepts only prints it
 enrolled (allowlist of record digests; prints from 0.1.0 must be re-enrolled), a bounded job
 queue, escaped client strings in the journal, `InaccessiblePaths=` for shadow/sudoers/ssh in
-the unit, CI actions pinned by SHA plus a RustSec job. ⏳ On the T580: re-enroll, verify
-several times (the record digest must stay stable), unit restart with the new sandbox.
+the unit, CI actions pinned by SHA plus a RustSec job. ✅ On the T580 (2026-11-28, 0.1.0-1): the
+daemon starts under the new sandbox, old prints are no longer listed, a re-enrolled finger is
+listed and verifies. ⏳ Still to confirm: several verifies in a row (stable record digest) and
+`sudo` with the finger.
 
 **Dependency migrations (next):** `cargo audit` reports RUSTSEC-2026-0387 (timing leaks in
 `crypto-bigint` 0.5, via `p256` 0.13) and zbus 5's unmaintained `zvariant`/`zbus_names`; both
