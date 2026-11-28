@@ -17,6 +17,7 @@ use super::{Event, Hooks};
 /// An enrolled user: owner, record id and `(record, subtype)` of each finger.
 pub type FakeUser = (Sid, u16, Vec<(u16, u16)>);
 
+#[allow(clippy::struct_excessive_bools)] // independent switches of a test double
 pub struct FakeSensor {
     pub sent: Vec<Vec<u8>>,
     interrupts: VecDeque<Vec<u8>>,
@@ -36,6 +37,11 @@ pub struct FakeSensor {
     pub user: Option<FakeUser>,
     /// Raises no interrupts at all (a finger that never comes), so hooks cancel the scan.
     pub silent: bool,
+    /// Raises nothing after a finger record is stored (`47` type 0xb), as if the client
+    /// cancelled before the sensor's write-done interrupt.
+    pub store_silent: bool,
+    /// `49` answers with the header of another record (id + 1).
+    pub misreport: bool,
     /// Record values `49` returns: what `47` stored, or set by a test. A finger of `user`
     /// without one reads as [`finger_value`].
     pub values: HashMap<u16, Vec<u8>>,
@@ -59,6 +65,8 @@ impl FakeSensor {
             storage: true,
             user: None,
             silent: false,
+            store_silent: false,
+            misreport: false,
             values: HashMap::new(),
         }
     }
@@ -148,7 +156,9 @@ impl FakeSensor {
                 if c[1..5] == [1, 0, 4, 0] {
                     self.storage = true;
                 }
-                if c[3] == 0x0b {
+                if c[3] == 0x0b && self.store_silent {
+                    self.interrupts.clear();
+                } else if c[3] == 0x0b {
                     self.interrupts.push_back(vec![0]);
                 }
                 // A value a test preset stands for what the sensor keeps.
@@ -159,8 +169,10 @@ impl FakeSensor {
             }
             0x49 => {
                 let record = u16::from_le_bytes([c[1], c[2]]);
-                self.value(record)
-                    .map_or_else(|| vec![0xb3, 0x04], |v| ok(&record_value_reply(record, &v)))
+                self.value(record).map_or_else(
+                    || vec![0xb3, 0x04],
+                    |v| ok(&record_value_reply(record + u16::from(self.misreport), &v)),
+                )
             }
             0x48 => {
                 let record = u16::from_le_bytes([c[1], c[2]]);

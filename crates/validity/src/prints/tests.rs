@@ -274,6 +274,30 @@ fn an_empty_finger_record_is_an_error_not_a_digest() {
 }
 
 #[test]
+fn a_cancel_after_the_store_keeps_the_stored_print() {
+    // The record is on the sensor: losing it now would leave the finger unlisted.
+    let mut s = enrollable(enrolled(7, &[(9, 3)]));
+    s.store_silent = true;
+    let r = enroll(
+        &mut s,
+        &setup_199(),
+        &[],
+        &sid(),
+        2,
+        &mut Recorder::default(),
+    );
+    assert_eq!(r.unwrap(), Enrolled::Done(sha(&stored_finger(&s))));
+}
+
+#[test]
+fn a_read_back_of_another_record_is_an_error() {
+    let mut s = enrolled(7, &[(9, 2)]);
+    s.misreport = true;
+    let r = verify(&mut s, &setup_199(), &[], &sid(), &mut Recorder::default());
+    assert!(r.is_err(), "{r:?}");
+}
+
+#[test]
 fn an_enrollment_names_the_digest_the_sensor_reads_back() {
     // What the sensor holds, not what was sent: here it differs from the stored bytes.
     let mut s = enrollable(enrolled(7, &[(9, 3)]));

@@ -6,7 +6,8 @@
 //! print, replaced atomically on every change. The worker thread is the only reader and
 //! writer. A file that can't be read or parsed is set aside and treated as empty: fail closed
 //! (nobody verifies until they re-enroll) but keep the daemon on the bus, rather than
-//! restart-looping while `sudo` waits on it.
+//! restart-looping while `sudo` waits on it. If it can't even be set aside, it is never
+//! overwritten: enroll and delete fail until someone looks at it.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -49,25 +50,31 @@ type Key = (u32, u16);
 pub struct Allowlist {
     path: PathBuf,
     entries: BTreeMap<Key, (String, Digest)>,
+    /// A bad file is still at `path`: saving would destroy the other users' entries.
+    stuck: bool,
 }
 
 impl Allowlist {
-    /// Reads the allowlist at `path`. A missing file is empty; an unreadable or malformed one
-    /// is logged, renamed to `<path>.corrupt` when it could be read, and treated as empty.
+    /// Reads the allowlist at `path`. A missing file is empty; one that can't be read or
+    /// parsed is logged, renamed to `<path>.corrupt` and treated as empty.
     pub fn load(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let entries = match fs::read_to_string(&path) {
-            Ok(text) => parse(&text).unwrap_or_else(|e| {
-                set_aside(&path, &e);
-                BTreeMap::new()
-            }),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(e) => {
-                eprintln!("allowlist {}: {e}; no print verifies", path.display());
-                BTreeMap::new()
-            }
+        let read = match fs::read(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(e.to_string()),
+            Ok(bytes) => String::from_utf8(bytes)
+                .map_err(|_| "not text".to_owned())
+                .and_then(|text| parse(&text)),
         };
-        Self { path, entries }
+        let (entries, stuck) = match read {
+            Ok(entries) => (entries, false),
+            Err(why) => (BTreeMap::new(), !set_aside(&path, &why)),
+        };
+        Self {
+            path,
+            entries,
+            stuck,
+        }
     }
 
     /// Whether `owner`'s finger `subtype` was enrolled here with this exact record.
@@ -115,6 +122,12 @@ impl Allowlist {
 
     /// Saves `next`, then makes it current.
     fn commit(&mut self, next: BTreeMap<Key, (String, Digest)>) -> io::Result<()> {
+        if self.stuck {
+            return Err(io::Error::other(format!(
+                "{} is unreadable and in the way; move it aside",
+                self.path.display()
+            )));
+        }
         if next != self.entries {
             save(&self.path, &render(&next))?;
             self.entries = next;
@@ -123,24 +136,26 @@ impl Allowlist {
     }
 }
 
-/// Moves a malformed file out of the way (keeping it for inspection) and says why.
-fn set_aside(path: &Path, why: &str) {
+/// Moves a bad file out of the way (keeping it for inspection) and says why; whether it moved.
+fn set_aside(path: &Path, why: &str) -> bool {
     let aside = path.with_extension("corrupt");
     eprintln!(
         "allowlist {}: {why}; moved to {} and starting empty: re-enroll to verify again",
         path.display(),
         aside.display()
     );
-    if let Err(e) = fs::rename(path, &aside) {
-        eprintln!("allowlist: could not move it aside: {e}");
-    }
+    fs::rename(path, &aside)
+        .inspect_err(|e| eprintln!("allowlist: could not move it aside ({e}); not saving"))
+        .is_ok()
 }
 
 /// Writes `text` to `path` atomically: a `0600` temp file beside it, synced, renamed over it,
-/// then the directory synced so the rename survives a crash.
+/// then the directory synced so the rename survives a crash. Once renamed the new content is
+/// what a restart reads, so a failed directory sync is only a warning: reporting the save as
+/// failed would leave memory and disk disagreeing.
 fn save(path: &Path, text: &str) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
-    let result = (|| {
+    let written = (|| {
         let mut f = OpenOptions::new()
             .write(true)
             .create(true)
@@ -149,13 +164,17 @@ fn save(path: &Path, text: &str) -> io::Result<()> {
             .open(&tmp)?;
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
-        fs::rename(&tmp, path)?;
-        File::open(path.parent().unwrap_or(Path::new(".")))?.sync_all()
+        fs::rename(&tmp, path)
     })();
-    if result.is_err() {
+    if written.is_err() {
         let _ = fs::remove_file(&tmp);
+        return written;
     }
-    result
+    let dir = path.parent().unwrap_or(Path::new("."));
+    if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
+        eprintln!("allowlist: saved, but syncing {}: {e}", dir.display());
+    }
+    Ok(())
 }
 
 /// The file's text for `entries`.
@@ -207,7 +226,7 @@ fn to_hex(digest: &Digest) -> String {
 
 /// A digest from exactly 64 hex digits.
 fn from_hex(s: &str) -> Option<Digest> {
-    if s.len() != 64 || !s.is_ascii() {
+    if s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let mut digest = [0; 32];

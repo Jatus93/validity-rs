@@ -118,14 +118,20 @@ pub fn verify<C: ImageChannel>(
 /// The [`Digest`] of finger record `dbid`, read back from the sensor.
 ///
 /// # Errors
-/// [`ScanError::Db`]; [`ScanError::Unexpected`] for an empty value, which would make every
-/// empty record look alike.
+/// [`ScanError::Db`]; [`ScanError::Unexpected`] for a reply about another record or a
+/// non-finger one, or an empty value (which would make every empty record look alike).
 fn digest<C: Channel>(ch: &mut C, dbid: u16) -> Result<Digest, ScanError<C::Error>> {
-    let value = db::record_value(ch, dbid)?.value;
-    if value.is_empty() {
+    let record = db::record_value(ch, dbid)?;
+    if record.dbid != dbid || record.kind != db::TYPE_FINGER {
+        return Err(ScanError::Unexpected(
+            "not the finger record asked for",
+            vec![],
+        ));
+    }
+    if record.value.is_empty() {
         return Err(ScanError::Unexpected("empty finger record", vec![]));
     }
-    Ok(Sha256::digest(&value).into())
+    Ok(Sha256::digest(&record.value).into())
 }
 
 /// Enrolls finger `subtype` for `sid`, creating the storage if needed. An older print of the
@@ -133,7 +139,8 @@ fn digest<C: Channel>(ch: &mut C, dbid: u16) -> Result<Digest, ScanError<C::Erro
 /// the sensor refuses two records for one finger, so it cannot go after the store
 /// (python-validity never re-enrolls). A failed or cancelled scan keeps the old print; only
 /// a failure of the store itself loses it. The outcome carries the stored record's digest,
-/// read back from the sensor. **Writes.**
+/// read back from the sensor; if that read fails the print is stored but the daemon won't
+/// list it, and enrolling that finger again replaces it. **Writes.**
 ///
 /// # Errors
 /// [`ScanError`] except `Cancelled`, which is an outcome.

@@ -9,6 +9,7 @@ use super::{Allowlist, HEADER, Owner};
 pub struct Scratch(pub PathBuf);
 
 impl Scratch {
+    /// Creates the directory, unique per process and call.
     pub fn new() -> Self {
         static N: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
@@ -20,6 +21,7 @@ impl Scratch {
         Self(dir)
     }
 
+    /// Where the allowlist goes in it.
     pub fn file(&self) -> PathBuf {
         self.0.join("allowlist")
     }
@@ -31,6 +33,7 @@ impl Drop for Scratch {
     }
 }
 
+/// The user most tests enroll.
 fn gianm() -> Owner {
     Owner {
         uid: 1000,
@@ -38,7 +41,9 @@ fn gianm() -> Owner {
     }
 }
 
+/// Two distinct record digests.
 const D1: [u8; 32] = [0x11; 32];
+/// See [`D1`].
 const D2: [u8; 32] = [0x22; 32];
 
 #[test]
@@ -137,6 +142,7 @@ fn a_malformed_file_is_set_aside_and_allows_nothing() {
         "garbage\n".to_owned(),
         format!("{HEADER}\n1000 gianm 2 {}\n", "11".repeat(31)),
         format!("{HEADER}\n1000 gianm 2 {} extra\n", "11".repeat(32)),
+        format!("{HEADER}\n1000 gianm 2 {}\n", "+1".repeat(32)),
         format!("{good}1000 gianm 2 {}\n", "22".repeat(32)),
     ] {
         fs::write(dir.file(), &text).unwrap();
@@ -150,4 +156,26 @@ fn a_malformed_file_is_set_aside_and_allows_nothing() {
     }
     fs::write(dir.file(), &good).unwrap();
     assert!(Allowlist::load(dir.file()).allows(&gianm(), 2, &D1));
+}
+
+#[test]
+fn a_file_that_is_not_text_is_set_aside_too() {
+    let dir = Scratch::new();
+    let bytes = [HEADER.as_bytes(), b"\n1000 gianm 2 \xff\n"].concat();
+    fs::write(dir.file(), &bytes).unwrap();
+    let mut list = Allowlist::load(dir.file());
+    assert!(!dir.file().exists());
+    assert_eq!(fs::read(dir.0.join("allowlist.corrupt")).unwrap(), bytes);
+    list.insert(&gianm(), 2, D1).unwrap();
+}
+
+#[test]
+fn a_file_that_can_be_neither_read_nor_moved_is_never_overwritten() {
+    let dir = Scratch::new();
+    fs::create_dir(dir.file()).unwrap(); // reading it fails
+    fs::create_dir_all(dir.0.join("allowlist.corrupt/occupied")).unwrap(); // so does the move
+    let mut list = Allowlist::load(dir.file());
+    assert!(list.insert(&gianm(), 2, D1).is_err());
+    assert!(list.remove(1000, None).is_err());
+    assert!(dir.file().is_dir(), "left as it was");
 }

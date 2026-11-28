@@ -199,7 +199,12 @@ pub fn store<C: ImageChannel>(
     };
     let data = finger_data(subtype, &template.template, &template.tid);
     let finger = db::new_record(ch, user, TYPE_FINGER, storage, &data)?;
-    wait(ch, hooks)?;
+    // The record is stored: a cancel now must not report it lost (validityd would then never
+    // list it). We deliberately differ from python-validity, which raises here too.
+    match wait(ch, hooks) {
+        Ok(_) | Err(ScanError::Cancelled) => {}
+        Err(e) => return Err(e),
+    }
     glow_end(ch)?;
     Ok(finger)
 }

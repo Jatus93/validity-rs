@@ -98,6 +98,7 @@ fn run_jobs(sensor: &mut Fake, jobs: Vec<Job>, state: &Mutex<State>) -> Vec<Sign
     run_with(sensor, &mut allowlist(&dir), jobs, state)
 }
 
+/// Runs `jobs` against `sensor` with the given allowlist; returns the signals emitted.
 fn run_with(
     sensor: &mut Fake,
     list: &mut Allowlist,
