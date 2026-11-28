@@ -26,8 +26,9 @@ enrolled (allowlist of record digests; prints from 0.1.0 must be re-enrolled), a
 queue, escaped client strings in the journal, `InaccessiblePaths=` for shadow/sudoers/ssh in
 the unit, CI actions pinned by SHA plus a RustSec job. ✅ On the T580 (2026-11-28, 0.1.0-1): the
 daemon starts under the new sandbox, old prints are no longer listed, a re-enrolled finger is
-listed and verifies. ⏳ Still to confirm: several verifies in a row (stable record digest) and
-`sudo` with the finger.
+listed and verifies. ✅ Release v0.2.1 from GitHub (2026-11-28): clean uninstall, install of
+the release packages, `validity-setup` end to end (after the stale-TLS-session fix), verify
+and `sudo` with the finger.
 
 **Dependency migrations (next):** `cargo audit` reports RUSTSEC-2026-0387 (timing leaks in
 `crypto-bigint` 0.5, via `p256` 0.13) and zbus 5's unmaintained `zvariant`/`zbus_names`; both
