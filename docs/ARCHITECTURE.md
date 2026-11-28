@@ -118,8 +118,9 @@ Rules that keep this testable:
   listed; two records for the matched finger are no match (`prints::verify`). The worker
   thread is its only user. Enroll lists the print or fails; delete unlists before deleting on
   the sensor (a failure leaves the print in place rather than a print that still verifies);
-  `ListEnrolledFingers` shows only listed fingers. The user name guards against a new account
-  reusing an old uid. An unreadable or malformed file is moved to `allowlist.corrupt` and
+  `ListEnrolledFingers` shows only fingers whose current record is the listed one. The user name guards against a new account
+  reusing an old uid. An unreadable or malformed file is moved to `allowlist.corrupt` (then `.corrupt.1` …,
+  never over an earlier one; with ten kept, or if the move fails, saves are refused) and
   treated as empty: fail closed, but the daemon stays on the bus instead of restart-looping
   while `sudo` waits on it. The digest assumes a finger record never changes after enroll;
   python-validity's identify writes nothing after the match (to be confirmed on the T580).

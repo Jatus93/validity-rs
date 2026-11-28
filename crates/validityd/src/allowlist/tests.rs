@@ -162,6 +162,7 @@ fn a_malformed_file_is_set_aside_and_allows_nothing() {
             fs::read_to_string(dir.0.join("allowlist.corrupt")).unwrap(),
             text
         );
+        fs::remove_file(dir.0.join("allowlist.corrupt")).unwrap();
     }
     fs::write(dir.file(), &good).unwrap();
     assert!(Allowlist::load(dir.file()).allows(&gianm(), 2, &D1));
@@ -182,9 +183,23 @@ fn a_file_that_is_not_text_is_set_aside_too() {
 fn a_file_that_can_be_neither_read_nor_moved_is_never_overwritten() {
     let dir = Scratch::new();
     fs::create_dir(dir.file()).unwrap(); // reading it fails
-    fs::create_dir_all(dir.0.join("allowlist.corrupt/occupied")).unwrap(); // so does the move
+    for aside in super::asides(&dir.file()) {
+        fs::write(aside, "kept").unwrap(); // and every place to move it to is taken
+    }
     let mut list = Allowlist::load(dir.file());
     assert!(list.insert(&gianm(), 2, D1).is_err());
     assert!(list.remove(1000, None).is_err());
     assert!(dir.file().is_dir(), "left as it was");
+}
+
+#[test]
+fn a_second_bad_file_does_not_replace_the_first_one_set_aside() {
+    let dir = Scratch::new();
+    for text in ["first\n", "second\n"] {
+        fs::write(dir.file(), text).unwrap();
+        Allowlist::load(dir.file());
+    }
+    let read = |name: &str| fs::read_to_string(dir.0.join(name)).unwrap();
+    assert_eq!(read("allowlist.corrupt"), "first\n");
+    assert_eq!(read("allowlist.corrupt.1"), "second\n");
 }

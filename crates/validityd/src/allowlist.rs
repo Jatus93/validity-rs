@@ -56,7 +56,7 @@ pub struct Allowlist {
 
 impl Allowlist {
     /// Reads the allowlist at `path`. A missing file is empty; one that can't be read or
-    /// parsed is logged, renamed to `<path>.corrupt` and treated as empty.
+    /// parsed is logged, set aside (see [`set_aside`]) and treated as empty.
     pub fn load(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
         let read = match fs::read(&path) {
@@ -127,17 +127,38 @@ impl Allowlist {
     }
 }
 
-/// Moves a bad file out of the way (keeping it for inspection) and says why; whether it moved.
+/// How many bad files are kept for inspection before validityd stops setting them aside.
+const ASIDES: usize = 10;
+
+/// Where bad files go, in order: `<path>.corrupt`, then `<path>.corrupt.1` and so on.
+fn asides(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    (0..ASIDES).map(|n| match n {
+        0 => path.with_extension("corrupt"),
+        n => path.with_extension(format!("corrupt.{n}")),
+    })
+}
+
+/// Moves a bad file to the first free [`asides`] name (never over an earlier one, which may be
+/// the only copy of the users' entries) and says why; whether it moved.
 fn set_aside(path: &Path, why: &str) -> bool {
-    let aside = path.with_extension("corrupt");
-    eprintln!(
-        "allowlist {}: {why}; moved to {} and starting empty: re-enroll to verify again",
-        path.display(),
-        aside.display()
-    );
-    fs::rename(path, &aside)
-        .inspect_err(|e| eprintln!("allowlist: could not move it aside ({e}); not saving"))
-        .is_ok()
+    eprintln!("allowlist {}: {why}", path.display());
+    let Some(aside) = asides(path).find(|a| fs::symlink_metadata(a).is_err()) else {
+        eprintln!("allowlist: {ASIDES} bad files already kept; not saving until they are cleared");
+        return false;
+    };
+    match fs::rename(path, &aside) {
+        Ok(()) => {
+            eprintln!(
+                "allowlist: moved to {}; starting empty: re-enroll to verify again",
+                aside.display()
+            );
+            true
+        }
+        Err(e) => {
+            eprintln!("allowlist: could not move it aside ({e}); not saving");
+            false
+        }
+    }
 }
 
 /// Writes `text` to `path` atomically: a `0600` temp file beside it, synced, renamed over it,
