@@ -21,6 +21,8 @@ use device::{DEVICE_PATH, Device, MANAGER_PATH, Manager};
 use worker::Signal;
 
 const BUS_NAME: &str = "net.reactivated.Fprint";
+/// Sensor jobs that may wait; more are refused as busy (see `device::submit`).
+const QUEUE: usize = 8;
 
 fn emit(conn: &zbus::Connection, signal: &Signal) -> zbus::Result<()> {
     let emitter = SignalEmitter::new(conn, DEVICE_PATH)?;
@@ -35,7 +37,7 @@ fn emit(conn: &zbus::Connection, signal: &Signal) -> zbus::Result<()> {
 
 fn main() -> ExitCode {
     let state = Arc::new(Mutex::new(state::State::default()));
-    let (jobs, queue) = mpsc::channel();
+    let (jobs, queue) = mpsc::sync_channel(QUEUE);
     let conn = zbus::blocking::connection::Builder::system()
         .and_then(|b| b.serve_at(MANAGER_PATH, Manager))
         .and_then(|b| b.serve_at(DEVICE_PATH, Device::new(Arc::clone(&state), jobs.clone())))

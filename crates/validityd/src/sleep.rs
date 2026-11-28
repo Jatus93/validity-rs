@@ -32,7 +32,7 @@ fn inhibit(login: &zbus::blocking::Proxy<'_>) -> Option<OwnedFd> {
 pub fn watch(
     conn: &zbus::blocking::Connection,
     state: &Arc<Mutex<State>>,
-    jobs: &mpsc::Sender<Job>,
+    jobs: &mpsc::SyncSender<Job>,
 ) -> zbus::Result<()> {
     let login = zbus::blocking::Proxy::new(
         conn,

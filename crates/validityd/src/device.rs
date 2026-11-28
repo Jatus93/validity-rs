@@ -2,6 +2,7 @@
 //! `Manager` that lists it, following fprintd's interface contract.
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 
 use validity::sid::Sid;
@@ -45,7 +46,7 @@ impl Manager {
 /// `net.reactivated.Fprint.Device`.
 pub struct Device {
     state: Arc<Mutex<State>>,
-    jobs: Mutex<mpsc::Sender<Job>>,
+    jobs: mpsc::SyncSender<Job>,
     /// Last known enrolled fingers per uid, served while the sensor is busy scanning.
     cache: Mutex<HashMap<u32, Vec<u16>>>,
 }
@@ -88,6 +89,15 @@ fn call_line(call: &str, sender: &str, error: Option<&FprintError>) -> String {
     format!("{call} from {sender}: refused {name} ({detail})")
 }
 
+/// Queues `job` without waiting: a full queue (a client flooding requests) is refused as
+/// busy, so it can't pile work up ahead of the next login's verify.
+fn submit(jobs: &mpsc::SyncSender<Job>, job: Job) -> Result<(), FprintError> {
+    jobs.try_send(job).map_err(|e| match e {
+        mpsc::TrySendError::Full(_) => FprintError::AlreadyInUse("device busy".into()),
+        mpsc::TrySendError::Disconnected(_) => FprintError::Internal("sensor thread gone".into()),
+    })
+}
+
 /// `method(arg)` for the journal, with the caller's `arg` escaped (`{:?}`): it is any string
 /// a bus client sends, and a raw newline in it would forge journal lines.
 fn call_with(method: &str, arg: &str) -> String {
@@ -109,18 +119,24 @@ fn finger(name: &str) -> Result<u16, FprintError> {
 
 impl Device {
     /// A device whose sensor work goes to `jobs`.
-    pub fn new(state: Arc<Mutex<State>>, jobs: mpsc::Sender<Job>) -> Self {
+    pub fn new(state: Arc<Mutex<State>>, jobs: mpsc::SyncSender<Job>) -> Self {
         Self {
             state,
-            jobs: Mutex::new(jobs),
+            jobs,
             cache: Mutex::default(),
         }
     }
 
     fn send(&self, job: Job) -> Result<(), FprintError> {
-        lock(&self.jobs)
-            .send(job)
-            .map_err(|_| FprintError::Internal("sensor thread gone".into()))
+        submit(&self.jobs, job)
+    }
+
+    /// Queues a verify/enroll job for the action [`State::start`] just began; if it can't be
+    /// queued, the action ends at once so the device isn't left busy with nothing running.
+    fn send_action(&self, job: Job, cancel: &Arc<AtomicBool>) -> Result<(), FprintError> {
+        self.send(job).inspect_err(|_| {
+            lock(&self.state).finished(cancel);
+        })
     }
 
     async fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> Job) -> Result<T, FprintError> {
@@ -318,11 +334,14 @@ impl Device {
                 ));
             }
             let cancel = lock(&self.state).start(&sender, Kind::Verify)?;
-            self.send(Job::Verify {
-                sid: Sid::for_uid(claim.uid),
-                finger: wanted,
-                cancel,
-            })
+            self.send_action(
+                Job::Verify {
+                    sid: Sid::for_uid(claim.uid),
+                    finger: wanted,
+                    cancel: Arc::clone(&cancel),
+                },
+                &cancel,
+            )
         }
         .await;
         logged(&call_with("VerifyStart", finger_name), &sender, result)
@@ -353,11 +372,14 @@ impl Device {
             auth::check(conn, &sender, Action::Enroll).await?;
             let cancel = lock(&self.state).start(&sender, Kind::Enroll)?;
             lock(&self.cache).remove(&claim.uid);
-            self.send(Job::Enroll {
-                sid: Sid::for_uid(claim.uid),
-                subtype,
-                cancel,
-            })
+            self.send_action(
+                Job::Enroll {
+                    sid: Sid::for_uid(claim.uid),
+                    subtype,
+                    cancel: Arc::clone(&cancel),
+                },
+                &cancel,
+            )
         }
         .await;
         logged(&call_with("EnrollStart", finger_name), &sender, result)
@@ -429,8 +451,25 @@ impl Device {
 
 #[cfg(test)]
 mod tests {
-    use super::{call_line, call_with};
+    use super::{call_line, call_with, submit};
     use crate::error::FprintError;
+    use crate::worker::Job;
+
+    #[test]
+    fn a_full_queue_refuses_as_busy_instead_of_growing() {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let close = || Job::Close(async_channel::bounded(1).0);
+        assert!(submit(&tx, close()).is_ok());
+        assert!(matches!(
+            submit(&tx, close()),
+            Err(FprintError::AlreadyInUse(_))
+        ));
+        drop(rx);
+        assert!(matches!(
+            submit(&tx, close()),
+            Err(FprintError::Internal(_))
+        ));
+    }
 
     #[test]
     fn a_callers_argument_cannot_forge_journal_lines() {
