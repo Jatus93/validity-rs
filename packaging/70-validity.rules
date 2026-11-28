@@ -1,5 +1,7 @@
 # Give the logged-in user access to the Synaptics/Validity 06cb:009a sensor (systemd-logind
-# "uaccess"), so validity-probe runs without sudo. Install:
+# "uaccess"), so validity-probe runs without sudo. DEVELOPMENT ONLY: it lets any program in
+# the session talk to the sensor directly, bypassing validityd; remove it on a machine that
+# uses the fingerprint for login. Install:
 #   sudo install -m644 packaging/70-validity.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload && sudo udevadm trigger --attr-match=idVendor=06cb
 SUBSYSTEM=="usb", ATTRS{idVendor}=="06cb", ATTRS{idProduct}=="009a", TAG+="uaccess"

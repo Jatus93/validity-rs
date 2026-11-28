@@ -39,8 +39,13 @@ python3 -I tools/gen_record_vectors.py  # regenerate the record vectors (needs `
 
 Read-only probe (sends only ROM/flash/firmware info queries; never writes or resets):
 
+The optional udev rule below lets the CLI tools run without sudo. **Development only:** it gives
+every program in your desktop session raw access to the sensor, past all of validityd's
+checks (a plain command can factory-reset it). Remove it before relying on the fingerprint for
+login: `sudo rm /etc/udev/rules.d/70-validity.rules && sudo udevadm control --reload`.
+
 ```sh
-sudo install -m644 packaging/70-validity.rules /etc/udev/rules.d/   # once, or use sudo below
+sudo install -m644 packaging/70-validity.rules /etc/udev/rules.d/   # optional, see above
 sudo udevadm control --reload && sudo udevadm trigger --attr-match=idVendor=06cb
 cargo run --bin validity-probe
 sudo ./target/debug/validity-tls-check   # M2: pairing + TLS handshake (root: DMI serial)
