@@ -97,6 +97,14 @@ before the upgrade stop verifying and disappear from `fprintd-list`. Enroll them
 `fprintd-enroll` (or `validity-setup`). Prints stored by the CLI `validity-enroll` don't count
 either: use it only for development.
 
+**The allowlist is only as trustworthy as the disk it's on.** It stops prints that reach the
+sensor some other way, but only while nobody can rewrite the file. Anyone who can boot the
+machine from other media, or take the drive out, can edit an unencrypted
+`/var/lib/validity-rs/allowlist` and get their own print accepted. Rely on the fingerprint for
+`sudo` and polkit only if the root filesystem is encrypted (for example LUKS) and the machine
+can't boot other media without a password (firmware/BIOS password, Secure Boot). Without that,
+treat the fingerprint as a convenience, not a security boundary.
+
 Daemon (M6/M7): `validityd` serves fprintd's D-Bus API, so `pam_fprintd`, `fprintd-*` and GNOME
 use the sensor. Install it as two packages: `fprintd-clients` (fprintd's PAM module, clients and
 polkit actions, without its daemon or libfprint) and `validity-rs` (daemon, tools, unit, D-Bus
