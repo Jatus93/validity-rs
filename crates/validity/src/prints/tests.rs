@@ -52,28 +52,39 @@ fn enrollable(mut s: FakeSensor) -> FakeSensor {
     s
 }
 
+/// The subtypes `fingers` lists, without their digests.
+fn subtypes(s: &mut FakeSensor) -> Vec<u16> {
+    fingers(s, &sid())
+        .unwrap()
+        .into_iter()
+        .map(|(f, _)| f)
+        .collect()
+}
+
 #[test]
-fn fingers_are_the_subtypes_of_the_users_record() {
+fn fingers_are_the_subtypes_of_the_users_record_with_their_digests() {
     assert_eq!(
         fingers(&mut enrolled(7, &[(9, 2), (10, 3)]), &sid()).unwrap(),
-        [2, 3]
+        [(2, sha(&finger_value(9))), (3, sha(&finger_value(10)))]
     );
-    assert_eq!(
-        fingers(&mut FakeSensor::new(), &sid()).unwrap(),
-        [] as [u16; 0]
-    );
+    assert_eq!(subtypes(&mut FakeSensor::new()), [] as [u16; 0]);
     let mut no_storage = enrolled(7, &[(9, 2)]);
     no_storage.storage = false;
-    assert_eq!(fingers(&mut no_storage, &sid()).unwrap(), [] as [u16; 0]);
+    assert_eq!(subtypes(&mut no_storage), [] as [u16; 0]);
+}
+
+#[test]
+fn a_finger_that_could_never_match_is_not_listed() {
+    // Two records for one finger (verify can't tell them apart), and an empty record.
+    let mut s = enrolled(7, &[(9, 2), (10, 2), (11, 3), (12, 4)]);
+    s.values.insert(11, vec![]);
+    assert_eq!(subtypes(&mut s), [4]);
 }
 
 #[test]
 fn fingers_are_listed_in_finger_order_not_record_order() {
     // A re-enrolled right index (subtype 2) gets a newer record than the right middle (3).
-    assert_eq!(
-        fingers(&mut enrolled(7, &[(9, 3), (12, 2)]), &sid()).unwrap(),
-        [2, 3]
-    );
+    assert_eq!(subtypes(&mut enrolled(7, &[(9, 3), (12, 2)])), [2, 3]);
 }
 
 #[test]
@@ -239,7 +250,7 @@ fn another_users_finger_never_matches_for_the_caller() {
 #[test]
 fn one_user_cannot_list_or_delete_another_users_prints() {
     let mut s = enrolled_for(1001, 7, &[(9, 2)]);
-    assert_eq!(fingers(&mut s, &sid()).unwrap(), [] as [u16; 0]);
+    assert_eq!(subtypes(&mut s), [] as [u16; 0]);
     assert_eq!(delete(&mut s, &sid(), None).unwrap(), 0);
     assert_eq!(deleted(&s), [] as [u16; 0]);
 }

@@ -43,18 +43,36 @@ fn lookup<C: Channel>(ch: &mut C, sid: &Sid) -> Result<Option<User>, DbError<C::
     }
 }
 
-/// Finger subtypes enrolled for `sid`, in finger order (empty when not enrolled). Sorted
-/// because the sensor keeps record order, which a re-enroll changes; clients such as
-/// `fprintd-verify` default to the first finger listed.
+/// Finger subtypes enrolled for `sid`, each with its record's [`Digest`], in finger order
+/// (empty when not enrolled). Sorted because the sensor keeps record order, which a
+/// re-enroll changes; clients such as `fprintd-verify` default to the first finger listed.
+/// A finger that [`verify`] could never vouch for (two records, or an empty one) is left out.
 ///
 /// # Errors
-/// [`DbError`].
-pub fn fingers<C: Channel>(ch: &mut C, sid: &Sid) -> Result<Vec<u16>, DbError<C::Error>> {
-    let mut subtypes: Vec<u16> = lookup(ch, sid)?
-        .map(|u| u.fingers.iter().map(|f| f.subtype).collect())
-        .unwrap_or_default();
-    subtypes.sort_unstable();
-    Ok(subtypes)
+/// [`ScanError::Db`].
+pub fn fingers<C: Channel>(
+    ch: &mut C,
+    sid: &Sid,
+) -> Result<Vec<(u16, Digest)>, ScanError<C::Error>> {
+    let records = lookup(ch, sid)?.map(|u| u.fingers).unwrap_or_default();
+    let mut listed = Vec::new();
+    for finger in &records {
+        if records
+            .iter()
+            .filter(|f| f.subtype == finger.subtype)
+            .count()
+            != 1
+        {
+            continue;
+        }
+        match digest(ch, finger.dbid) {
+            Ok(d) => listed.push((finger.subtype, d)),
+            Err(ScanError::Unexpected(..)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    listed.sort_unstable_by_key(|&(subtype, _)| subtype);
+    Ok(listed)
 }
 
 /// Deletes `sid`'s finger `subtype`, or all its fingers; returns how many. A user record

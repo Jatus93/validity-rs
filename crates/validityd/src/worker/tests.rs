@@ -56,8 +56,8 @@ fn fake(verdict: Verdict) -> Fake {
 }
 
 impl Sensor for Fake {
-    fn list(&mut self, _: &Sid) -> Result<Vec<u16>, String> {
-        Ok(vec![2, 3])
+    fn list(&mut self, _: &Sid) -> Result<Vec<(u16, Digest)>, String> {
+        Ok(vec![(2, self.enrolls), (3, PLANTED)])
     }
     fn delete(&mut self, _: &Sid, f: Option<u16>) -> Result<usize, String> {
         self.deletes += 1;
@@ -361,4 +361,20 @@ fn a_delete_the_allowlist_cannot_record_leaves_the_sensor_alone() {
         list.allows(&owner(), 2, &ENROLLED),
         "still consistent with the sensor"
     );
+}
+
+#[test]
+fn a_finger_whose_print_was_replaced_outside_validityd_is_not_listed() {
+    let dir = Scratch::new();
+    let mut sensor = fake(Verdict::NoMatch);
+    sensor.enrolls = PLANTED; // finger 2 now holds a record validityd didn't enroll
+    let (tx, rx) = async_channel::bounded(1);
+    let state = Mutex::new(State::default());
+    run_with(
+        &mut sensor,
+        &mut allowlist(&dir),
+        vec![Job::List(owner(), tx)],
+        &state,
+    );
+    assert_eq!(rx.recv_blocking().unwrap(), Ok(vec![]));
 }

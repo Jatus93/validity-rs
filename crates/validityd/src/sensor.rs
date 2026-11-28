@@ -2,7 +2,7 @@
 
 use validity::db::DbError;
 use validity::host::{self, Scanner};
-use validity::prints;
+use validity::prints::{self, Digest};
 use validity::scan::{Hooks, ScanError};
 use validity::sid::Sid;
 
@@ -63,8 +63,8 @@ impl UsbSensor {
 }
 
 impl Sensor for UsbSensor {
-    fn list(&mut self, sid: &Sid) -> Result<Vec<u16>, String> {
-        self.with(true, |s| prints::fingers(&mut s.session, sid), fatal_db)
+    fn list(&mut self, sid: &Sid) -> Result<Vec<(u16, Digest)>, String> {
+        self.with(true, |s| prints::fingers(&mut s.session, sid), fatal_scan)
     }
 
     fn delete(&mut self, sid: &Sid, subtype: Option<u16>) -> Result<usize, String> {

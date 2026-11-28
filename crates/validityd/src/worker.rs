@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
+use validity::prints::Digest;
 use validity::scan::{Event, Hooks};
 use validity::sid::Sid;
 
@@ -14,8 +15,8 @@ pub use validity::prints::{Enrolled, Verdict};
 
 /// The sensor operations the daemon needs; errors are messages for the log.
 pub trait Sensor {
-    /// Enrolled finger subtypes of `sid`.
-    fn list(&mut self, sid: &Sid) -> Result<Vec<u16>, String>;
+    /// Enrolled finger subtypes of `sid`, each with the digest of its record.
+    fn list(&mut self, sid: &Sid) -> Result<Vec<(u16, Digest)>, String>;
     /// Deletes `sid`'s finger `subtype`, or all its fingers; returns how many.
     fn delete(&mut self, sid: &Sid, subtype: Option<u16>) -> Result<usize, String>;
     /// One identify scan judged for `sid`.
@@ -162,10 +163,12 @@ pub fn run(
 /// The fingers `owner` has both on the sensor and in the allowlist: a print only on the
 /// sensor can't verify, so it isn't offered (re-enrolling it fixes that).
 fn list(sensor: &mut dyn Sensor, allowlist: &Allowlist, owner: &Owner) -> Result<Vec<u16>, String> {
-    let known = allowlist.subtypes(owner);
-    let mut fingers = sensor.list(&owner.sid())?;
-    fingers.retain(|f| known.contains(f));
-    Ok(fingers)
+    let fingers = sensor.list(&owner.sid())?;
+    Ok(fingers
+        .into_iter()
+        .filter(|(subtype, digest)| allowlist.allows(owner, *subtype, digest))
+        .map(|(subtype, _)| subtype)
+        .collect())
 }
 
 /// Deletes `owner`'s finger `subtype` (or all): from the allowlist first, so a failure there

@@ -84,15 +84,6 @@ impl Allowlist {
             .is_some_and(|(name, d)| *name == owner.username && d == digest)
     }
 
-    /// The fingers `owner` enrolled here, in order.
-    pub fn subtypes(&self, owner: &Owner) -> Vec<u16> {
-        self.entries
-            .iter()
-            .filter(|((uid, _), (name, _))| *uid == owner.uid && *name == owner.username)
-            .map(|(&(_, subtype), _)| subtype)
-            .collect()
-    }
-
     /// Records `owner`'s new print of `subtype`, replacing any older one of that finger, and
     /// saves.
     ///

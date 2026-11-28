@@ -41,6 +41,15 @@ fn gianm() -> Owner {
     }
 }
 
+/// The fingers `owner` has in `list`, in order.
+fn subtypes(list: &Allowlist, owner: &Owner) -> Vec<u16> {
+    list.entries
+        .iter()
+        .filter(|((uid, _), (name, _))| *uid == owner.uid && *name == owner.username)
+        .map(|(&(_, subtype), _)| subtype)
+        .collect()
+}
+
 /// Two distinct record digests.
 const D1: [u8; 32] = [0x11; 32];
 /// See [`D1`].
@@ -51,7 +60,7 @@ fn a_missing_file_allows_nothing() {
     let dir = Scratch::new();
     let list = Allowlist::load(dir.file());
     assert!(!list.allows(&gianm(), 2, &D1));
-    assert_eq!(list.subtypes(&gianm()), [] as [u16; 0]);
+    assert_eq!(subtypes(&list, &gianm()), [] as [u16; 0]);
 }
 
 #[test]
@@ -60,7 +69,7 @@ fn an_enrolled_print_is_allowed_after_a_restart() {
     Allowlist::load(dir.file()).insert(&gianm(), 2, D1).unwrap();
     let list = Allowlist::load(dir.file());
     assert!(list.allows(&gianm(), 2, &D1));
-    assert_eq!(list.subtypes(&gianm()), [2]);
+    assert_eq!(subtypes(&list, &gianm()), [2]);
     let mode = fs::metadata(dir.file()).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
 }
@@ -80,7 +89,7 @@ fn only_the_exact_print_of_that_user_and_finger_is_allowed() {
         !list.allows(&reused, 2, &D1),
         "a new account on the same uid"
     );
-    assert_eq!(list.subtypes(&reused), [] as [u16; 0]);
+    assert_eq!(subtypes(&list, &reused), [] as [u16; 0]);
     let other = Owner {
         uid: 1001,
         ..gianm()
@@ -105,10 +114,10 @@ fn removing_one_finger_or_all_of_them_is_saved() {
     list.insert(&gianm(), 2, D1).unwrap();
     list.insert(&gianm(), 3, D2).unwrap();
     list.remove(1000, Some(2)).unwrap();
-    assert_eq!(Allowlist::load(dir.file()).subtypes(&gianm()), [3]);
+    assert_eq!(subtypes(&Allowlist::load(dir.file()), &gianm()), [3]);
     list.remove(1000, None).unwrap();
     assert_eq!(
-        Allowlist::load(dir.file()).subtypes(&gianm()),
+        subtypes(&Allowlist::load(dir.file()), &gianm()),
         [] as [u16; 0]
     );
 }
