@@ -1,17 +1,45 @@
 use std::cell::RefCell;
+use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
+use validity::prints::Digest;
 use validity::scan::{Event, Hooks};
 use validity::sid::Sid;
 
 use super::{Enrolled, Job, Sensor, Signal, Verdict, enroll_status, run, verify_status};
+use crate::allowlist::tests::Scratch;
+use crate::allowlist::{Allowlist, Owner};
 use crate::state::{Claim, Kind, State};
+
+/// The digest of the one print validityd enrolled (finger 2 of uid 1000, "u").
+const ENROLLED: Digest = [0x11; 32];
+/// A print that reached the sensor some other way.
+const PLANTED: Digest = [0x66; 32];
+
+/// The claimed user of [`claimed_state`].
+fn owner() -> Owner {
+    Owner {
+        uid: 1000,
+        username: "u".into(),
+    }
+}
+
+/// An allowlist holding only [`ENROLLED`], in a scratch directory.
+fn allowlist(dir: &Scratch) -> Allowlist {
+    let mut list = Allowlist::load(dir.file());
+    list.insert(&owner(), 2, ENROLLED).unwrap();
+    list
+}
 
 struct Fake {
     verdict: Verdict,
     retries: usize,
     closed: usize,
+    /// Calls to `delete`.
+    deletes: usize,
+    /// What `enroll` stores.
+    enrolls: Digest,
     /// State to interrupt mid-verify, as a suspend would.
     suspend: Option<Arc<Mutex<State>>>,
 }
@@ -21,15 +49,18 @@ fn fake(verdict: Verdict) -> Fake {
         verdict,
         retries: 0,
         closed: 0,
+        deletes: 0,
+        enrolls: ENROLLED,
         suspend: None,
     }
 }
 
 impl Sensor for Fake {
     fn list(&mut self, _: &Sid) -> Result<Vec<u16>, String> {
-        Ok(vec![2])
+        Ok(vec![2, 3])
     }
     fn delete(&mut self, _: &Sid, f: Option<u16>) -> Result<usize, String> {
+        self.deletes += 1;
         Ok(if f.is_some() { 1 } else { 3 })
     }
     fn close(&mut self) {
@@ -56,19 +87,30 @@ impl Sensor for Fake {
         Ok(if hooks.cancelled() {
             Enrolled::Cancelled
         } else {
-            Enrolled::Done
+            Enrolled::Done(self.enrolls)
         })
     }
 }
 
+/// Runs `jobs` with [`allowlist`].
 fn run_jobs(sensor: &mut Fake, jobs: Vec<Job>, state: &Mutex<State>) -> Vec<Signal> {
+    let dir = Scratch::new();
+    run_with(sensor, &mut allowlist(&dir), jobs, state)
+}
+
+fn run_with(
+    sensor: &mut Fake,
+    list: &mut Allowlist,
+    jobs: Vec<Job>,
+    state: &Mutex<State>,
+) -> Vec<Signal> {
     let signals = RefCell::new(vec![]);
     let (tx, rx) = mpsc::channel();
     for j in jobs {
         tx.send(j).unwrap();
     }
     drop(tx);
-    run(sensor, &rx, state, &|s| signals.borrow_mut().push(s));
+    run(sensor, list, &rx, state, &|s| signals.borrow_mut().push(s));
     signals.into_inner()
 }
 
@@ -90,15 +132,15 @@ fn claimed_state() -> (Mutex<State>, Arc<AtomicBool>) {
 #[test]
 fn statuses_follow_fprintd_semantics() {
     assert_eq!(
-        verify_status(&Ok(Verdict::Match(2)), None),
+        verify_status(&Ok(Verdict::Match(2, ENROLLED)), None),
         Some("verify-match")
     );
     assert_eq!(
-        verify_status(&Ok(Verdict::Match(2)), Some(2)),
+        verify_status(&Ok(Verdict::Match(2, ENROLLED)), Some(2)),
         Some("verify-match")
     );
     assert_eq!(
-        verify_status(&Ok(Verdict::Match(2)), Some(7)),
+        verify_status(&Ok(Verdict::Match(2, ENROLLED)), Some(7)),
         Some("verify-no-match")
     );
     assert_eq!(
@@ -118,13 +160,12 @@ fn verify_selects_the_finger_reports_retries_then_the_verdict_and_frees_the_devi
     let (state, cancel) = claimed_state();
     let mut sensor = Fake {
         retries: 1,
-        ..fake(Verdict::Match(2))
+        ..fake(Verdict::Match(2, ENROLLED))
     };
-    let sid = Sid::for_uid(1000);
     let signals = run_jobs(
         &mut sensor,
         vec![Job::Verify {
-            sid,
+            owner: owner(),
             finger: None,
             cancel,
         }],
@@ -147,7 +188,7 @@ fn cancelled_actions_send_no_final_status() {
     cancel.store(true, Ordering::SeqCst);
     let mut sensor = fake(Verdict::NoMatch);
     let job = Job::Enroll {
-        sid: Sid::for_uid(1000),
+        owner: owner(),
         subtype: 2,
         cancel,
     };
@@ -166,7 +207,7 @@ fn enroll_reports_stages_then_completion() {
     let (state, cancel) = claimed_state();
     let mut sensor = fake(Verdict::NoMatch);
     let job = Job::Enroll {
-        sid: Sid::for_uid(1000),
+        owner: owner(),
         subtype: 2,
         cancel,
     };
@@ -183,12 +224,13 @@ fn list_and_delete_reply_on_their_channels() {
     let state = Mutex::new(State::default());
     let (ltx, lrx) = async_channel::bounded(1);
     let (dtx, drx) = async_channel::bounded(1);
-    let jobs = vec![
-        Job::List(Sid::for_uid(1), ltx),
-        Job::Delete(Sid::for_uid(1), None, dtx),
-    ];
+    let jobs = vec![Job::List(owner(), ltx), Job::Delete(owner(), None, dtx)];
     run_jobs(&mut fake(Verdict::NoMatch), jobs, &state);
-    assert_eq!(lrx.recv_blocking().unwrap(), Ok(vec![2]));
+    assert_eq!(
+        lrx.recv_blocking().unwrap(),
+        Ok(vec![2]),
+        "3 is not on the allowlist"
+    );
     assert_eq!(drx.recv_blocking().unwrap(), Ok(3));
 }
 
@@ -211,7 +253,7 @@ fn a_verify_interrupted_by_suspend_ends_with_an_error_status() {
         ..fake(Verdict::NoMatch)
     };
     let job = Job::Verify {
-        sid: Sid::for_uid(1000),
+        owner: owner(),
         finger: None,
         cancel,
     };
@@ -219,5 +261,103 @@ fn a_verify_interrupted_by_suspend_ends_with_an_error_status() {
     assert_eq!(
         signals.last(),
         Some(&Signal::Verify("verify-unknown-error", true))
+    );
+}
+
+/// A verify job for any finger of [`owner`].
+fn verify_job(cancel: Arc<AtomicBool>) -> Job {
+    Job::Verify {
+        owner: owner(),
+        finger: None,
+        cancel,
+    }
+}
+
+#[test]
+fn a_match_on_a_print_validityd_did_not_enroll_is_no_match() {
+    let (state, cancel) = claimed_state();
+    let signals = run_jobs(
+        &mut fake(Verdict::Match(2, PLANTED)),
+        vec![verify_job(cancel)],
+        &state,
+    );
+    assert_eq!(
+        signals.last(),
+        Some(&Signal::Verify("verify-no-match", true))
+    );
+}
+
+#[test]
+fn an_enrolled_print_verifies_and_a_deleted_one_no_longer_does() {
+    let dir = Scratch::new();
+    let mut list = Allowlist::load(dir.file());
+    let (state, cancel) = claimed_state();
+    state.lock().unwrap().finished(&cancel);
+    let mut sensor = Fake {
+        enrolls: PLANTED,
+        ..fake(Verdict::Match(3, PLANTED))
+    };
+    let enroll = state.lock().unwrap().start(":1.1", Kind::Enroll).unwrap();
+    let job = Job::Enroll {
+        owner: owner(),
+        subtype: 3,
+        cancel: enroll,
+    };
+    run_with(&mut sensor, &mut list, vec![job], &state);
+    let verify = state.lock().unwrap().start(":1.1", Kind::Verify).unwrap();
+    let signals = run_with(&mut sensor, &mut list, vec![verify_job(verify)], &state);
+    assert_eq!(signals.last(), Some(&Signal::Verify("verify-match", true)));
+
+    let (tx, rx) = async_channel::bounded(1);
+    run_with(
+        &mut sensor,
+        &mut list,
+        vec![Job::Delete(owner(), Some(3), tx)],
+        &state,
+    );
+    assert!(rx.recv_blocking().unwrap().is_ok());
+    sensor.verdict = Verdict::Match(3, PLANTED);
+    let verify = state.lock().unwrap().start(":1.1", Kind::Verify).unwrap();
+    let signals = run_with(&mut sensor, &mut list, vec![verify_job(verify)], &state);
+    assert_eq!(
+        signals.last(),
+        Some(&Signal::Verify("verify-no-match", true))
+    );
+}
+
+#[test]
+fn an_enrollment_that_cannot_be_remembered_fails() {
+    let dir = Scratch::new();
+    let mut list = Allowlist::load(dir.0.join("missing-dir/allowlist"));
+    let (state, cancel) = claimed_state();
+    let job = Job::Enroll {
+        owner: owner(),
+        subtype: 2,
+        cancel,
+    };
+    let signals = run_with(&mut fake(Verdict::NoMatch), &mut list, vec![job], &state);
+    assert_eq!(signals.last(), Some(&Signal::Enroll("enroll-failed", true)));
+    assert!(!state.lock().unwrap().busy());
+}
+
+#[test]
+fn a_delete_the_allowlist_cannot_record_leaves_the_sensor_alone() {
+    let dir = Scratch::new();
+    let mut list = allowlist(&dir);
+    fs::remove_dir_all(&dir.0).unwrap(); // the save now fails
+    let (tx, rx) = async_channel::bounded(1);
+    let mut sensor = fake(Verdict::NoMatch);
+    let state = Mutex::new(State::default());
+    run_with(
+        &mut sensor,
+        &mut list,
+        vec![Job::Delete(owner(), None, tx)],
+        &state,
+    );
+    assert!(rx.recv_blocking().unwrap().is_err());
+    assert_eq!(sensor.deletes, 0);
+    assert!(
+        list.allows(&owner(), 2, &ENROLLED),
+        "still consistent with the sensor"
     );
 }

@@ -109,6 +109,25 @@ Rules that keep this testable:
   because the sensor "keeps creating new TLS sessions and eventually runs out of memory". The
   read-only checks don't reboot; if repeated runs start failing, a power cycle (or the reboot
   command, with the user's OK) clears it. The daemon (M6) will keep one session open.
+- **Only prints validityd enrolled authenticate (2026-11-28).** The sensor's database can
+  be written by anything that reaches the sensor (another OS, python-validity, a raw-USB
+  tool), and the match reply names only a user record and a finger. So the daemon keeps an
+  allowlist (`/var/lib/validity-rs/allowlist`, `validityd::allowlist`): for each uid, user
+  name and finger, the SHA-256 of the finger record's value as the sensor holds it, read back
+  over TLS right after the store. A match counts only if the matched record's digest is
+  listed; two records for the matched finger are no match (`prints::verify`). The worker
+  thread is its only user. Enroll lists the print or fails; delete unlists before deleting on
+  the sensor (a failure leaves the print in place rather than a print that still verifies);
+  `ListEnrolledFingers` shows only listed fingers. The user name guards against a new account
+  reusing an old uid. An unreadable or malformed file is moved to `allowlist.corrupt` and
+  treated as empty: fail closed, but the daemon stays on the bus instead of restart-looping
+  while `sudo` waits on it. The digest assumes a finger record never changes after enroll;
+  python-validity's identify writes nothing after the match, and hardware runs confirm it.
+  Consequences: prints enrolled before this change, or with the CLI `validity-enroll`, are not
+  listed and must be re-enrolled through `fprintd-enroll`.
+- **The job queue is bounded.** D-Bus handlers `try_send` into an 8-slot queue and answer
+  `AlreadyInUse` when it is full, so a client can't pile up sensor work; a verify or enroll
+  that can't be queued ends its action at once.
 
 ## Open decisions
 

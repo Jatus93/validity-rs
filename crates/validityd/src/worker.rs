@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use validity::scan::{Event, Hooks};
 use validity::sid::Sid;
 
+use crate::allowlist::{Allowlist, Owner};
 use crate::state::State;
 
 pub use validity::prints::{Enrolled, Verdict};
@@ -47,12 +48,12 @@ pub type Reply<T> = async_channel::Sender<Result<T, String>>;
 /// Work for the sensor thread.
 pub enum Job {
     /// `ListEnrolledFingers`.
-    List(Sid, Reply<Vec<u16>>),
+    List(Owner, Reply<Vec<u16>>),
     /// `DeleteEnrolledFinger(s)`.
-    Delete(Sid, Option<u16>, Reply<usize>),
+    Delete(Owner, Option<u16>, Reply<usize>),
     /// `VerifyStart`: `finger` restricts the match; `None` = any.
     Verify {
-        sid: Sid,
+        owner: Owner,
         finger: Option<u16>,
         cancel: Arc<AtomicBool>,
     },
@@ -60,7 +61,7 @@ pub enum Job {
     Close(Reply<()>),
     /// `EnrollStart`.
     Enroll {
-        sid: Sid,
+        owner: Owner,
         subtype: u16,
         cancel: Arc<AtomicBool>,
     },
@@ -105,8 +106,10 @@ pub fn verify_status(
     finger: Option<u16>,
 ) -> Option<&'static str> {
     match verdict {
-        Ok(Verdict::Match(subtype)) if finger.is_none_or(|f| f == *subtype) => Some("verify-match"),
-        Ok(Verdict::Match(_) | Verdict::NoMatch) => Some("verify-no-match"),
+        Ok(Verdict::Match(subtype, _)) if finger.is_none_or(|f| f == *subtype) => {
+            Some("verify-match")
+        }
+        Ok(Verdict::Match(..) | Verdict::NoMatch) => Some("verify-no-match"),
         Ok(Verdict::Cancelled) => None,
         Err(_) => Some("verify-unknown-error"),
     }
@@ -115,83 +118,160 @@ pub fn verify_status(
 /// The final enroll status; `None` when cancelled.
 pub fn enroll_status(result: &Result<Enrolled, String>) -> Option<&'static str> {
     match result {
-        Ok(Enrolled::Done) => Some("enroll-completed"),
+        Ok(Enrolled::Done(_)) => Some("enroll-completed"),
         Ok(Enrolled::Cancelled) => None,
         Err(_) => Some("enroll-failed"),
     }
 }
 
-/// Runs jobs until the sender side is dropped.
+/// Runs jobs until the sender side is dropped. `allowlist` decides which matches count; this
+/// thread is its only user.
 pub fn run(
     sensor: &mut dyn Sensor,
+    allowlist: &mut Allowlist,
     jobs: &mpsc::Receiver<Job>,
     state: &Mutex<State>,
     emit: &dyn Fn(Signal),
 ) {
     for job in jobs {
         match job {
-            Job::List(sid, reply) => {
-                let _ = reply.send_blocking(sensor.list(&sid));
+            Job::List(owner, reply) => {
+                let _ = reply.send_blocking(list(sensor, allowlist, &owner));
             }
-            Job::Delete(sid, finger, reply) => {
-                let _ = reply.send_blocking(sensor.delete(&sid, finger));
+            Job::Delete(owner, finger, reply) => {
+                let _ = reply.send_blocking(delete(sensor, allowlist, &owner, finger));
             }
             Job::Close(reply) => {
                 sensor.close();
                 let _ = reply.send_blocking(Ok(()));
             }
             Job::Verify {
-                sid,
+                owner,
                 finger,
                 cancel,
-            } => {
-                emit(Signal::FingerSelected(
-                    finger
-                        .and_then(crate::names::name)
-                        .unwrap_or(crate::names::ANY)
-                        .into(),
-                ));
-                let mut hooks = ActionHooks {
-                    cancel: &cancel,
-                    emit,
-                    enrolling: false,
-                };
-                let verdict = sensor.verify(&sid, &mut hooks);
-                if let Err(e) = &verdict {
-                    eprintln!("verify: {e}");
-                }
-                finish(
-                    state,
-                    &cancel,
-                    verify_status(&verdict, finger).map(|s| Signal::Verify(s, true)),
-                    Signal::Verify("verify-unknown-error", true),
-                    emit,
-                );
-            }
+            } => verify(sensor, allowlist, &owner, finger, &cancel, state, emit),
             Job::Enroll {
-                sid,
+                owner,
                 subtype,
                 cancel,
-            } => {
-                let mut hooks = ActionHooks {
-                    cancel: &cancel,
-                    emit,
-                    enrolling: true,
-                };
-                let result = sensor.enroll(&sid, subtype, &mut hooks);
-                if let Err(e) = &result {
-                    eprintln!("enroll: {e}");
-                }
-                finish(
-                    state,
-                    &cancel,
-                    enroll_status(&result).map(|s| Signal::Enroll(s, true)),
-                    Signal::Enroll("enroll-failed", true),
-                    emit,
-                );
-            }
+            } => enroll(sensor, allowlist, &owner, subtype, &cancel, state, emit),
         }
     }
+}
+
+/// The fingers `owner` has both on the sensor and in the allowlist: a print only on the
+/// sensor can't verify, so it isn't offered (re-enrolling it fixes that).
+fn list(sensor: &mut dyn Sensor, allowlist: &Allowlist, owner: &Owner) -> Result<Vec<u16>, String> {
+    let known = allowlist.subtypes(owner);
+    let mut fingers = sensor.list(&owner.sid())?;
+    fingers.retain(|f| known.contains(f));
+    Ok(fingers)
+}
+
+/// Deletes `owner`'s finger `subtype` (or all): from the allowlist first, so a failure there
+/// leaves the prints in place rather than a print that still verifies.
+fn delete(
+    sensor: &mut dyn Sensor,
+    allowlist: &mut Allowlist,
+    owner: &Owner,
+    subtype: Option<u16>,
+) -> Result<usize, String> {
+    allowlist
+        .remove(owner.uid, subtype)
+        .map_err(|e| format!("allowlist: {e}"))?;
+    sensor.delete(&owner.sid(), subtype)
+}
+
+/// A match on a print the allowlist doesn't hold for `owner` becomes no match.
+fn vouch(verdict: Verdict, allowlist: &Allowlist, owner: &Owner) -> Verdict {
+    match verdict {
+        Verdict::Match(subtype, digest) if !allowlist.allows(owner, subtype, &digest) => {
+            eprintln!("verify: matched a print validityd did not enroll; refused");
+            Verdict::NoMatch
+        }
+        v => v,
+    }
+}
+
+/// Records a completed enrollment in the allowlist; failing that, the enrollment failed (the
+/// print is on the sensor but would never verify).
+fn remember(
+    result: Result<Enrolled, String>,
+    allowlist: &mut Allowlist,
+    owner: &Owner,
+    subtype: u16,
+) -> Result<Enrolled, String> {
+    if let Ok(Enrolled::Done(digest)) = &result {
+        allowlist
+            .insert(owner, subtype, *digest)
+            .map_err(|e| format!("allowlist: {e}"))?;
+    }
+    result
+}
+
+/// `VerifyStart`'s scan, then its final status.
+fn verify(
+    sensor: &mut dyn Sensor,
+    allowlist: &Allowlist,
+    owner: &Owner,
+    finger: Option<u16>,
+    cancel: &Arc<AtomicBool>,
+    state: &Mutex<State>,
+    emit: &dyn Fn(Signal),
+) {
+    let name = finger
+        .and_then(crate::names::name)
+        .unwrap_or(crate::names::ANY);
+    emit(Signal::FingerSelected(name.into()));
+    let mut hooks = ActionHooks {
+        cancel,
+        emit,
+        enrolling: false,
+    };
+    let verdict = sensor
+        .verify(&owner.sid(), &mut hooks)
+        .map(|v| vouch(v, allowlist, owner));
+    if let Err(e) = &verdict {
+        eprintln!("verify: {e}");
+    }
+    let last = verify_status(&verdict, finger).map(|s| Signal::Verify(s, true));
+    finish(
+        state,
+        cancel,
+        last,
+        Signal::Verify("verify-unknown-error", true),
+        emit,
+    );
+}
+
+/// `EnrollStart`'s scans, then its final status.
+fn enroll(
+    sensor: &mut dyn Sensor,
+    allowlist: &mut Allowlist,
+    owner: &Owner,
+    subtype: u16,
+    cancel: &Arc<AtomicBool>,
+    state: &Mutex<State>,
+    emit: &dyn Fn(Signal),
+) {
+    let mut hooks = ActionHooks {
+        cancel,
+        emit,
+        enrolling: true,
+    };
+    let result = sensor.enroll(&owner.sid(), subtype, &mut hooks);
+    let result = remember(result, allowlist, owner, subtype);
+    if let Err(e) = &result {
+        eprintln!("enroll: {e}");
+    }
+    let last = enroll_status(&result).map(|s| Signal::Enroll(s, true));
+    finish(
+        state,
+        cancel,
+        last,
+        Signal::Enroll("enroll-failed", true),
+        emit,
+    );
 }
 
 /// Ends an action: marks it finished *before* the final signal, so a client that reacts by

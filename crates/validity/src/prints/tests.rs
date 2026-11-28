@@ -1,6 +1,8 @@
 // The fake sensor's match result always names user record 7, finger subtype 2.
-use super::{Enrolled, Verdict, delete, enroll, fingers, verify};
-use crate::scan::fake::{FakeSensor, Recorder, setup_199, update};
+use sha2::{Digest as _, Sha256};
+
+use super::{Digest, Enrolled, Verdict, delete, enroll, fingers, verify};
+use crate::scan::fake::{FakeSensor, Recorder, finger_value, setup_199, update};
 use crate::sid::Sid;
 
 fn sid() -> Sid {
@@ -17,6 +19,20 @@ fn enrolled_for(uid: u32, user: u16, fingers: &[(u16, u16)]) -> FakeSensor {
     let mut s = FakeSensor::new();
     s.user = Some((Sid::for_uid(uid), user, fingers.to_vec()));
     s
+}
+
+/// SHA-256 of `value`, computed independently of the code under test.
+fn sha(value: &[u8]) -> Digest {
+    Sha256::digest(value).into()
+}
+
+/// The value of the finger record the last `47` stored (what follows its 9-byte header).
+fn stored_finger(s: &FakeSensor) -> Vec<u8> {
+    s.sent
+        .iter()
+        .rfind(|c| c[0] == 0x47 && c[3] == 0x0b)
+        .unwrap()[9..]
+        .to_vec()
 }
 
 /// Record ids deleted (`48`), in order.
@@ -66,7 +82,7 @@ fn a_match_counts_only_for_the_callers_own_record() {
     let mut mine = enrolled(7, &[(9, 2)]);
     assert_eq!(
         verify(&mut mine, &setup_199(), &[], &sid(), &mut h).unwrap(),
-        Verdict::Match(2)
+        Verdict::Match(2, sha(&finger_value(9)))
     );
     // Someone else's finger (record 7) while the caller is record 8.
     let mut other = enrolled(8, &[(11, 2)]);
@@ -143,7 +159,7 @@ fn re_enrolling_drops_the_old_print_after_the_scan_and_before_the_store() {
         2,
         &mut Recorder::default(),
     );
-    assert_eq!(r.unwrap(), Enrolled::Done);
+    assert_eq!(r.unwrap(), Enrolled::Done(sha(&stored_finger(&s))));
     assert_eq!(deleted(&s), [9], "only the old print of the same finger");
     // The sensor refuses a second record for the same finger, so the old one must go first,
     // but only once the scan has produced a template.
@@ -201,7 +217,7 @@ fn enrolling_creates_the_storage_when_missing() {
         2,
         &mut Recorder::default(),
     );
-    assert_eq!(r.unwrap(), Enrolled::Done);
+    assert!(matches!(r.unwrap(), Enrolled::Done(_)));
     let first_record = s.sent.iter().find(|c| c[0] == 0x47).unwrap();
     assert_eq!(
         &first_record[1..7],
@@ -226,4 +242,49 @@ fn one_user_cannot_list_or_delete_another_users_prints() {
     assert_eq!(fingers(&mut s, &sid()).unwrap(), [] as [u16; 0]);
     assert_eq!(delete(&mut s, &sid(), None).unwrap(), 0);
     assert_eq!(deleted(&s), [] as [u16; 0]);
+}
+
+#[test]
+fn a_match_names_the_digest_of_the_matched_finger_record() {
+    // The digest is of the record the sensor holds, read back after the match.
+    let mut s = enrolled(7, &[(9, 3), (10, 2)]);
+    s.values.insert(10, b"the real template".to_vec());
+    assert_eq!(
+        verify(&mut s, &setup_199(), &[], &sid(), &mut Recorder::default()).unwrap(),
+        Verdict::Match(2, sha(b"the real template"))
+    );
+}
+
+#[test]
+fn two_records_for_the_matched_finger_are_no_match() {
+    // Which of them matched is unknown; never vouch for either (python-validity refuses too).
+    let mut s = enrolled(7, &[(9, 2), (10, 2)]);
+    assert_eq!(
+        verify(&mut s, &setup_199(), &[], &sid(), &mut Recorder::default()).unwrap(),
+        Verdict::NoMatch
+    );
+}
+
+#[test]
+fn an_empty_finger_record_is_an_error_not_a_digest() {
+    let mut s = enrolled(7, &[(9, 2)]);
+    s.values.insert(9, vec![]);
+    let r = verify(&mut s, &setup_199(), &[], &sid(), &mut Recorder::default());
+    assert!(r.is_err(), "{r:?}");
+}
+
+#[test]
+fn an_enrollment_names_the_digest_the_sensor_reads_back() {
+    // What the sensor holds, not what was sent: here it differs from the stored bytes.
+    let mut s = enrollable(enrolled(7, &[(9, 3)]));
+    s.values.insert(21, b"as the sensor keeps it".to_vec());
+    let r = enroll(
+        &mut s,
+        &setup_199(),
+        &[],
+        &sid(),
+        2,
+        &mut Recorder::default(),
+    );
+    assert_eq!(r.unwrap(), Enrolled::Done(sha(b"as the sensor keeps it")));
 }

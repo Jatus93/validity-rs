@@ -1,7 +1,7 @@
 //! A scripted sensor for the scan tests: answers by opcode and queues the interrupts the
 //! real sensor would raise.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use crate::blobs::DB_WRITE_ENABLE;
@@ -36,6 +36,14 @@ pub struct FakeSensor {
     pub user: Option<FakeUser>,
     /// Raises no interrupts at all (a finger that never comes), so hooks cancel the scan.
     pub silent: bool,
+    /// Record values `49` returns: what `47` stored, or set by a test. A finger of `user`
+    /// without one reads as [`finger_value`].
+    pub values: HashMap<u16, Vec<u8>>,
+}
+
+/// The value `49` returns for a preset finger record that no test set.
+pub fn finger_value(record: u16) -> Vec<u8> {
+    format!("finger record {record}").into_bytes()
 }
 
 impl FakeSensor {
@@ -51,6 +59,7 @@ impl FakeSensor {
             storage: true,
             user: None,
             silent: false,
+            values: HashMap::new(),
         }
     }
 
@@ -75,6 +84,18 @@ impl FakeSensor {
         c[1..3] == user.to_le_bytes()
             && c[3] == 0x0b
             && fingers.iter().any(|&(_, t)| Some(t) == subtype)
+    }
+
+    /// What `49` reads for `record`: a stored value, or the default of a preset finger.
+    fn value(&self, record: u16) -> Option<Vec<u8>> {
+        let preset = self
+            .user
+            .as_ref()
+            .is_some_and(|(_, _, f)| f.iter().any(|&(r, _)| r == record));
+        self.values
+            .get(&record)
+            .cloned()
+            .or_else(|| preset.then(|| finger_value(record)))
     }
 
     fn reply(&mut self, c: &[u8]) -> Vec<u8> {
@@ -130,7 +151,16 @@ impl FakeSensor {
                 if c[3] == 0x0b {
                     self.interrupts.push_back(vec![0]);
                 }
+                // A value a test preset stands for what the sensor keeps.
+                self.values
+                    .entry(self.next_record)
+                    .or_insert_with(|| c[9..].to_vec());
                 ok(&self.next_record.to_le_bytes())
+            }
+            0x49 => {
+                let record = u16::from_le_bytes([c[1], c[2]]);
+                self.value(record)
+                    .map_or_else(|| vec![0xb3, 0x04], |v| ok(&record_value_reply(record, &v)))
             }
             0x48 => {
                 let record = u16::from_le_bytes([c[1], c[2]]);
@@ -169,6 +199,17 @@ fn asks_for(c: &[u8], owner: &Sid, dbid: u16) -> bool {
         Some(identity) if !identity.is_empty() => identity == identity_bytes(owner),
         _ => c[1..3] == dbid.to_le_bytes(),
     }
+}
+
+/// A `49` reply payload: `dbid kind storage size`, two unused bytes, then the value.
+fn record_value_reply(record: u16, value: &[u8]) -> Vec<u8> {
+    let size = u16::try_from(value.len()).unwrap();
+    let mut p: Vec<u8> = [record, 0x0b, 3, size, 0]
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    p.extend(value);
+    p
 }
 
 /// A `4a` reply for `(owner, record id, fingers)`.

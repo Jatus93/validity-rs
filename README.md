@@ -91,6 +91,12 @@ validity-setup        # guided: firmware, calibration, enrollment, sudo and lock
 
 The packages are not on the AUR yet.
 
+**Upgrading from 0.1.0:** validityd now only accepts prints it enrolled
+itself (it keeps their digests in `/var/lib/validity-rs/allowlist`), so fingers enrolled
+before the upgrade stop verifying and disappear from `fprintd-list`. Enroll them again with
+`fprintd-enroll` (or `validity-setup`). Prints stored by the CLI `validity-enroll` don't count
+either: use it only for development.
+
 Daemon (M6/M7): `validityd` serves fprintd's D-Bus API, so `pam_fprintd`, `fprintd-*` and GNOME
 use the sensor. Install it as two packages: `fprintd-clients` (fprintd's PAM module, clients and
 polkit actions, without its daemon or libfprint) and `validity-rs` (daemon, tools, unit, D-Bus

@@ -21,6 +21,12 @@ plus the Lenovo firmware file, but plan for it).
 | M6 | Daemon: `net.reactivated.Fprint` over D-Bus (`zbus`), systemd unit, udev rule | read | ✅ on the T580 (2026-11-15): systemd unit (hardened) runs, `sudo` and polkit prompts (`pkexec`) via `pam_fprintd` ✅; `fprintd-list` ✅, `fprintd-verify` ✅ (match / no-match), `fprintd-enroll` ✅ (polkit password prompt, 11 stages), `fprintd-delete` ✅; 2026-11-27: re-enrolling an enrolled finger ✅ (old record dropped after the scan; the sensor refuses a duplicate with `0x04c3`), fingers listed in finger order ✅, a client killed mid-scan frees the claim at once ✅, unit hardened to `systemd-analyze security` 1.4 (no capabilities, USB-only devices, syscall filter) with list/verify/enroll/`sudo` ✅ |
 | M7 | Suspend/resume, re-enumeration, packaging (PKGBUILD) | read | code ✅ (logind inhibitor + reopen, `packaging/arch/{validity-rs,fprintd-clients}`; both packages build and install on the T580, no fprintd, no masked units, nothing links libfprint, verify + `sudo` work (2026-11-15)); 1 suspend cycle ✅ (closed for sleep → resumed → reopened, verify ok); ⏸ 20-cycle run (`tools/suspend_test.sh`) postponed until the T580's own suspend-to-RAM issue is fixed (2026-11-15); CI (`.github/workflows/ci.yml`) checks every push and attaches both packages to each `v*` release (2026-11-27); AUR publishing deferred |
 
+**Security audit (2026-11-28):** fixed in code, unit-tested: validityd accepts only prints it
+enrolled (allowlist of record digests; prints from 0.1.0 must be re-enrolled), a bounded job
+queue, escaped client strings in the journal, `InaccessiblePaths=` for shadow/sudoers/ssh in
+the unit, CI actions pinned by SHA plus a RustSec job. ⏳ On the T580: re-enroll, verify
+several times (the record digest must stay stable), unit restart with the new sandbox.
+
 **Why M0.3 no longer waits for a capture (2026-11-15):** python-validity is uninstalled and was
 misbehaving on this sensor, so a recorded session is expensive and may not even be a good
 reference. A fake sensor implementing the server side from the same spec tests the state machine

@@ -2,6 +2,7 @@
 //! so the stock `pam_fprintd` and `fprintd-*` clients work with it. Runs as root (systemd unit
 //! in `packaging/`); the sensor is opened lazily on the first request.
 
+mod allowlist;
 mod auth;
 mod clients;
 mod device;
@@ -66,6 +67,7 @@ fn main() -> ExitCode {
     let inner = conn.inner().clone();
     worker::run(
         &mut sensor::UsbSensor::default(),
+        &mut allowlist::Allowlist::load(allowlist::PATH),
         &queue,
         &state,
         &|signal| {

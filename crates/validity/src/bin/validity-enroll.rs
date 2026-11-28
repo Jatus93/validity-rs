@@ -2,6 +2,9 @@
 //! database (and creates the `StgWindsor` storage and the user record when missing).
 //!
 //! `validity-enroll FINGER` with an fprintd name such as `right-index-finger`.
+//!
+//! Development only: validityd verifies only prints it enrolled itself (its allowlist), so a
+//! print stored here never unlocks `sudo` or the session; use `fprintd-enroll` for that.
 
 mod common;
 

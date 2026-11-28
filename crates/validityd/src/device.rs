@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 
-use validity::sid::Sid;
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::ObjectPath;
 
+use crate::allowlist::Owner;
 use crate::auth::{self, Action};
 use crate::error::FprintError;
 use crate::names;
@@ -148,24 +148,26 @@ impl Device {
             .map_err(FprintError::Internal)
     }
 
-    async fn fingers(&self, uid: u32) -> Result<Vec<u16>, FprintError> {
+    async fn fingers(&self, owner: Owner) -> Result<Vec<u16>, FprintError> {
+        let uid = owner.uid;
         if lock(&self.state).busy() {
             return lock(&self.cache)
                 .get(&uid)
                 .cloned()
                 .ok_or_else(|| FprintError::AlreadyInUse("device busy".into()));
         }
-        let fingers = self.ask(|r| Job::List(Sid::for_uid(uid), r)).await?;
+        let fingers = self.ask(|r| Job::List(owner, r)).await?;
         lock(&self.cache).insert(uid, fingers.clone());
         Ok(fingers)
     }
 
-    async fn delete(&self, uid: u32, subtype: Option<u16>) -> Result<usize, FprintError> {
+    async fn delete(&self, owner: Owner, subtype: Option<u16>) -> Result<usize, FprintError> {
+        let uid = owner.uid;
         if lock(&self.state).busy() {
             return Err(FprintError::AlreadyInUse("device busy".into()));
         }
         lock(&self.cache).remove(&uid);
-        self.ask(|r| Job::Delete(Sid::for_uid(uid), subtype, r))
+        self.ask(|r| Job::Delete(owner, subtype, r))
             .await
             .map_err(|e| FprintError::PrintsNotDeleted(format!("{e:?}")))
     }
@@ -188,9 +190,9 @@ impl Device {
     ) -> Result<Vec<String>, FprintError> {
         let sender = sender(&header)?;
         let result = async {
-            let (_, uid) = auth::authorize(conn, &sender, username, Action::Verify).await?;
+            let (username, uid) = auth::authorize(conn, &sender, username, Action::Verify).await?;
             let list: Vec<String> = self
-                .fingers(uid)
+                .fingers(Owner { uid, username })
                 .await?
                 .into_iter()
                 .filter_map(names::name)
@@ -216,8 +218,8 @@ impl Device {
     ) -> Result<(), FprintError> {
         let sender = sender(&header)?;
         let result = async {
-            let (_, uid) = auth::authorize(conn, &sender, username, Action::Enroll).await?;
-            self.delete(uid, None).await.map(|_| ())
+            let (username, uid) = auth::authorize(conn, &sender, username, Action::Enroll).await?;
+            self.delete(Owner { uid, username }, None).await.map(|_| ())
         }
         .await;
         logged(
@@ -238,7 +240,7 @@ impl Device {
         let result = async {
             let claim = self.holder(&sender)?;
             auth::check(conn, &sender, Action::Enroll).await?;
-            self.delete(claim.uid, None).await.map(|_| ())
+            self.delete(claim.owner(), None).await.map(|_| ())
         }
         .await;
         logged("DeleteEnrolledFingers2", &sender, result)
@@ -257,7 +259,7 @@ impl Device {
             let claim = self.holder(&sender)?;
             let subtype = finger(finger_name)?;
             auth::check(conn, &sender, Action::Enroll).await?;
-            match self.delete(claim.uid, Some(subtype)).await? {
+            match self.delete(claim.owner(), Some(subtype)).await? {
                 0 => Err(FprintError::NoEnrolledPrints(format!(
                     "{finger_name} is not enrolled"
                 ))),
@@ -327,7 +329,7 @@ impl Device {
             } else {
                 Some(finger(finger_name)?)
             };
-            let enrolled = self.fingers(claim.uid).await?;
+            let enrolled = self.fingers(claim.owner()).await?;
             if enrolled.is_empty() || wanted.is_some_and(|w| !enrolled.contains(&w)) {
                 return Err(FprintError::NoEnrolledPrints(
                     "no matching fingers enrolled".into(),
@@ -336,7 +338,7 @@ impl Device {
             let cancel = lock(&self.state).start(&sender, Kind::Verify)?;
             self.send_action(
                 Job::Verify {
-                    sid: Sid::for_uid(claim.uid),
+                    owner: claim.owner(),
                     finger: wanted,
                     cancel: Arc::clone(&cancel),
                 },
@@ -374,7 +376,7 @@ impl Device {
             lock(&self.cache).remove(&claim.uid);
             self.send_action(
                 Job::Enroll {
-                    sid: Sid::for_uid(claim.uid),
+                    owner: claim.owner(),
                     subtype,
                     cancel: Arc::clone(&cancel),
                 },
@@ -451,9 +453,37 @@ impl Device {
 
 #[cfg(test)]
 mod tests {
-    use super::{call_line, call_with, submit};
+    use std::sync::{Arc, Mutex};
+
+    use super::{Device, call_line, call_with, submit};
     use crate::error::FprintError;
+    use crate::state::{Claim, Kind, State};
     use crate::worker::Job;
+
+    #[test]
+    fn an_action_the_queue_refuses_does_not_leave_the_device_busy() {
+        let mut state = State::default();
+        let claim = Claim {
+            sender: ":1.1".into(),
+            username: "u".into(),
+            uid: 1000,
+        };
+        state.claim(claim.clone(), None).unwrap();
+        let state = Arc::new(Mutex::new(state));
+        let (tx, _rx) = std::sync::mpsc::sync_channel(0); // no room: every try_send is Full
+        let device = Device::new(Arc::clone(&state), tx);
+        let cancel = state.lock().unwrap().start(":1.1", Kind::Verify).unwrap();
+        let job = Job::Verify {
+            owner: claim.owner(),
+            finger: None,
+            cancel: Arc::clone(&cancel),
+        };
+        assert!(matches!(
+            device.send_action(job, &cancel),
+            Err(FprintError::AlreadyInUse(_))
+        ));
+        assert!(!state.lock().unwrap().busy());
+    }
 
     #[test]
     fn a_full_queue_refuses_as_busy_instead_of_growing() {

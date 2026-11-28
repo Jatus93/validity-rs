@@ -4,6 +4,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::allowlist::Owner;
+
 /// A running verify or enroll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -22,6 +24,16 @@ pub struct Claim {
     pub username: String,
     /// That user's uid.
     pub uid: u32,
+}
+
+impl Claim {
+    /// Whose prints the claim is for.
+    pub fn owner(&self) -> Owner {
+        Owner {
+            uid: self.uid,
+            username: self.username.clone(),
+        }
+    }
 }
 
 /// A rule violation, mapped to the fprintd error of the same name.
