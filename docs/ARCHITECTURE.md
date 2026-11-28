@@ -122,7 +122,7 @@ Rules that keep this testable:
   reusing an old uid. An unreadable or malformed file is moved to `allowlist.corrupt` and
   treated as empty: fail closed, but the daemon stays on the bus instead of restart-looping
   while `sudo` waits on it. The digest assumes a finger record never changes after enroll;
-  python-validity's identify writes nothing after the match, and hardware runs confirm it.
+  python-validity's identify writes nothing after the match (to be confirmed on the T580).
   Consequences: prints enrolled before this change, or with the CLI `validity-enroll`, are not
   listed and must be re-enrolled through `fprintd-enroll`.
 - **The job queue is bounded.** D-Bus handlers `try_send` into an 8-slot queue and answer

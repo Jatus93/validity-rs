@@ -118,15 +118,14 @@ pub fn verify<C: ImageChannel>(
 /// The [`Digest`] of finger record `dbid`, read back from the sensor.
 ///
 /// # Errors
-/// [`ScanError::Db`]; [`ScanError::Unexpected`] for a reply about another record or a
-/// non-finger one, or an empty value (which would make every empty record look alike).
+/// [`ScanError::Db`]; [`ScanError::Unexpected`] for a reply about another record, or an
+/// empty value (which would make every empty record look alike). The kind isn't checked:
+/// a finger is created as 0xb but python-validity (`db.py` `new_finger`) says the sensor
+/// stores it as 0x6.
 fn digest<C: Channel>(ch: &mut C, dbid: u16) -> Result<Digest, ScanError<C::Error>> {
     let record = db::record_value(ch, dbid)?;
-    if record.dbid != dbid || record.kind != db::TYPE_FINGER {
-        return Err(ScanError::Unexpected(
-            "not the finger record asked for",
-            vec![],
-        ));
+    if record.dbid != dbid {
+        return Err(ScanError::Unexpected("not the record asked for", vec![]));
     }
     if record.value.is_empty() {
         return Err(ScanError::Unexpected("empty finger record", vec![]));
