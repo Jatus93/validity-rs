@@ -1,0 +1,14 @@
+# cargo-audit (the CI "RustSec advisories" job). Every ignore names why it is safe for now and
+# what removes it; see docs/ROADMAP.md ("Dependency migrations").
+[advisories]
+ignore = [
+    # crypto-bigint 0.5 timing variability, via p256 0.13. Needs the RustCrypto 0.14 stack
+    # (p256, sha2, hmac, aes, cbc, rand_core) inside the TLS code, then a hardware re-check.
+    # Exposure: a local attacker timing the host's ECDH/ECDSA during a TLS handshake.
+    "RUSTSEC-2026-0387",
+    # zbus 5's zvariant, zvariant_derive and zbus_names are unmaintained; zbus 6 replaces
+    # them. No known vulnerability.
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0372",
+]

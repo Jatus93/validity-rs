@@ -27,6 +27,11 @@ queue, escaped client strings in the journal, `InaccessiblePaths=` for shadow/su
 the unit, CI actions pinned by SHA plus a RustSec job. ⏳ On the T580: re-enroll, verify
 several times (the record digest must stay stable), unit restart with the new sandbox.
 
+**Dependency migrations (next):** `cargo audit` reports RUSTSEC-2026-0387 (timing leaks in
+`crypto-bigint` 0.5, via `p256` 0.13) and zbus 5's unmaintained `zvariant`/`zbus_names`; both
+are ignored in `.cargo/audit.toml` until we move to the RustCrypto 0.14 stack (TLS code, then
+an M2/M5 re-check on the T580) and to zbus 6.
+
 **Why M0.3 no longer waits for a capture (2026-11-15):** python-validity is uninstalled and was
 misbehaving on this sensor, so a recorded session is expensive and may not even be a good
 reference. A fake sensor implementing the server side from the same spec tests the state machine
