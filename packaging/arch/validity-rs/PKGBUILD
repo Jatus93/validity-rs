@@ -1,7 +1,7 @@
 # Builds validity-rs from this checkout: makepkg -si (in packaging/arch/validity-rs).
 # CI builds it the same way and attaches the package to each v$pkgver release.
 pkgname=validity-rs
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Rust driver and fprintd-compatible daemon for Synaptics/Validity 06cb:009a fingerprint sensors"
 arch=(x86_64)
