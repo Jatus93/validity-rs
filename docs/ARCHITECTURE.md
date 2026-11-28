@@ -184,7 +184,8 @@ Rules that keep this testable:
   rejection ends the session and the command after it works (T580, 2026-11-28: `validity-setup`
   failed at step 3 every time, right after step 2's `tls-check`). python-validity avoids it by
   resetting the USB device on exit; we instead `init::settle` on every open (`01`, retried
-  once on exactly `0x315`), which also covers a process that crashed or was killed.
+  once on exactly `0x315`), which also covers a process that crashed or was killed. Checked on
+  the T580: `tls-check`, `sensor-info` then `calibrate` or `probe` all pass back to back.
 
 - **Calibration is additive.** python-validity adds a new calibration onto
   `/var/run/python-validity/calib-data.bin` if the file exists; after a factory reset that
