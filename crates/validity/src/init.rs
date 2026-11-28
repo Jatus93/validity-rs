@@ -16,6 +16,30 @@ pub enum InitError {
     Command(&'static str, CommandError),
 }
 
+/// The status a plain command gets while the sensor still holds an earlier connection's TLS
+/// session (seen on the T580 after any tool exits). The rejection itself ends that session.
+const STALE_TLS: u16 = 0x0315;
+
+/// Readies the sensor for plain commands: sends `01` (ROM info, read-only) and, if the sensor
+/// rejects it as [`STALE_TLS`], once more. Send it first on every open. We deliberately differ
+/// from python-validity, which avoids the stale session by resetting the USB device on exit;
+/// settling on open also covers a previous process that crashed or was killed.
+///
+/// # Errors
+/// [`InitError`]: USB failure, or `01` refused for another reason or twice.
+pub fn settle(t: &mut impl Transport) -> Result<(), InitError> {
+    let mut rom_info = || {
+        let reply = t.cmd(&[0x01]).map_err(InitError::Transport)?;
+        command::payload(&reply)
+            .map(|_| ())
+            .map_err(|e| InitError::Command("rom info (01)", e))
+    };
+    match rom_info() {
+        Err(InitError::Command(_, CommandError::Status(STALE_TLS))) => rom_info(),
+        other => other,
+    }
+}
+
 /// Sends the sequence; returns whether firmware was loaded.
 ///
 /// # Errors
@@ -40,7 +64,7 @@ pub fn send_init(t: &mut impl Transport) -> Result<bool, InitError> {
 
 #[cfg(test)]
 mod tests {
-    use super::send_init;
+    use super::{send_init, settle};
     use crate::blobs::{INIT_HARDCODED, INIT_HARDCODED_CLEAN_SLATE};
     use crate::transport::{Transport, TransportError};
 
@@ -82,6 +106,33 @@ mod tests {
         );
         assert!(!send_init(&mut t).unwrap());
         assert_eq!(t.1.last().unwrap(), INIT_HARDCODED_CLEAN_SLATE);
+    }
+
+    /// The status a sensor still in an earlier connection's TLS session gives a plain command.
+    const IN_TLS: [u8; 2] = [0x15, 0x03];
+
+    #[test]
+    fn settling_a_fresh_sensor_sends_one_rom_info() {
+        let mut t = Scripted(vec![vec![0, 0]], vec![]);
+        settle(&mut t).unwrap();
+        assert_eq!(t.1, [vec![0x01]]);
+    }
+
+    #[test]
+    fn settling_drops_a_tls_session_left_open() {
+        // The rejection ends the old session (seen on the T580); the second try answers.
+        let mut t = Scripted(vec![IN_TLS.to_vec(), vec![0, 0]], vec![]);
+        settle(&mut t).unwrap();
+        assert_eq!(t.1, [vec![0x01], vec![0x01]]);
+    }
+
+    #[test]
+    fn settling_retries_only_once_and_only_that_status() {
+        let mut stuck = Scripted(vec![IN_TLS.to_vec(), IN_TLS.to_vec()], vec![]);
+        assert!(settle(&mut stuck).is_err());
+        let mut other = Scripted(vec![vec![0x01, 0x04], vec![0, 0]], vec![]);
+        assert!(settle(&mut other).is_err());
+        assert_eq!(other.1.len(), 1, "no retry for another status");
     }
 
     #[test]

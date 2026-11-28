@@ -52,6 +52,7 @@ pub fn open(init: bool, log: &mut dyn FnMut(&str)) -> Result<Paired, HostError> 
     let psk = psk_keys(&dmi("product_name")?, &dmi("product_serial")?)
         .map_err(|e| err(format!("DMI: {e:?}")))?;
     let mut usb = UsbTransport::open().map_err(|e| err(e.to_string()))?;
+    crate::init::settle(&mut usb).map_err(|e| err(format!("settle: {e:?}")))?;
     if init {
         let fw = crate::init::send_init(&mut usb).map_err(|e| err(format!("init: {e:?}")))?;
         log(&format!(

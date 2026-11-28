@@ -179,6 +179,12 @@ Rules that keep this testable:
   data): generate Rust constants with a script from the pinned reference rather than hand-copying.
 
 ## Known traps (from debugging python-validity on a T580, 2026-11)
+- **A TLS session outlives the process.** After any tool exits, the sensor still holds its TLS
+  session and rejects the next process's first plain command with status `0x315`; the
+  rejection ends the session and the command after it works (T580, 2026-11-28: `validity-setup`
+  failed at step 3 every time, right after step 2's `tls-check`). python-validity avoids it by
+  resetting the USB device on exit; we instead `init::settle` on every open (`01`, retried
+  once on exactly `0x315`), which also covers a process that crashed or was killed.
 
 - **Calibration is additive.** python-validity adds a new calibration onto
   `/var/run/python-validity/calib-data.bin` if the file exists; after a factory reset that

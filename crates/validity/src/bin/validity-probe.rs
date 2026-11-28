@@ -3,14 +3,20 @@
 
 use std::process::ExitCode;
 
+use validity::init::{self, InitError};
 use validity::probe::{self, ProbeError, Report};
 use validity::transport::{TransportError, UsbTransport};
 
 fn main() -> ExitCode {
     match UsbTransport::open()
         .map_err(ProbeError::Transport)
-        .and_then(|mut t| probe::probe(&mut t))
-    {
+        .and_then(|mut t| {
+            init::settle(&mut t).map_err(|e| match e {
+                InitError::Transport(e) => ProbeError::Transport(e),
+                InitError::Command(name, e) => ProbeError::Command(name, e),
+            })?;
+            probe::probe(&mut t)
+        }) {
         Ok(report) => {
             print_report(&report);
             ExitCode::SUCCESS
